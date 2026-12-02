@@ -29,7 +29,7 @@ dependencies = [
 package = false
 
 [tool.uv.sources]
-steamio = { git = "https://github.com/Aluerie/steam.py", rev = "introduce-ext.dota2" }
+steamio = { git = "https://github.com/Aluerie/steam.py", rev = "main" }
 
 [dependency-groups]
 dev = [
