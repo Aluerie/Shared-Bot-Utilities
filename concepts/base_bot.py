@@ -16,16 +16,10 @@ from shared import errors
 from .error_notifications import ErrorNotificationManager
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Mapping, Sequence
     from types import ModuleType
 
     import aiohttp
-
-try:
-    from subset import SUBSET  # ty: ignore[unresolved-import, unused-ignore-comment, unused-ignore-comment]
-except ModuleNotFoundError:
-    SUBSET: dict[str, list[str]] = {}
-
 
 __all__ = ("BotBase",)
 
@@ -88,8 +82,8 @@ class BotBase:
     def get_extensions(
         self,
         *,
-        is_subset_mode: bool,
         package: ModuleType,
+        subset: Mapping[str, Sequence[str]] | None = None,
     ) -> tuple[str, ...]:
         """Get list of bot extensions to load.
 
@@ -100,21 +94,23 @@ class BotBase:
 
         Parameters
         ----------
-        is_subset_mode
-            If True, return only the extensions listed in `SUBSET`.
         package
             The package that holds the extensions, e.g. the imported `ext` module.
+            Extensions live one folder deep in it, grouped by category: `ext/<category>/<extension>.py`.
+        subset
+            If given, return only these extensions (plus `<package>.beta`) instead of every extension found.
+            Maps a category folder to the extension names in it, e.g. `{"dev": ["control"], "public": ["mmrbot"]}`.
 
         Returns
         -------
         tuple[str, ...]
-            Extensions in full dotted form, e.g. `('ext.alerts', 'ext.control', 'ext.dev')`.
+            Extensions in full dotted form, e.g. `('ext.dev.control', 'ext.public.mmrbot')`.
         """
-        if is_subset_mode:
+        if subset is not None:
             return (
                 *(
                     f"{package.__name__}.{category}.{extension}"
-                    for category, extensions in SUBSET.items()
+                    for category, extensions in subset.items()
                     for extension in extensions
                 ),
                 f"{package.__name__}.beta",
