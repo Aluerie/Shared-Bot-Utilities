@@ -613,7 +613,7 @@ as `18:00 MSK`.
 * `ext/public/reminders.py`: `!remind <time> <text>` (repeats too: `!remind every friday 18:00 ...`),
   `!remind list|delete|clear`. Twitch user IDs are numeric strings, stored as `BIGINT`; the channel (broadcaster) goes
   into `guild_id`. Reminders reply to the original chat message (`reply_to_message_id`) and fall back to a plain
-  message if it's gone. Clock times are read in UTC, unless the chatter saved a timezone (`!remind tz MSK`, in
+  message if it's gone. Clock times are read in UTC, unless the chatter saved a timezone (`!timezone MSK`, in
   `irenesbot.chatter_timezones`) or names one.
   `!remind live <text>` is a `live_reminder` job due in 30 days; the `stream_online` event `run_now`s the channel's
   ones. The handler tells the two apart by `retry_at`: set by `run_now` means the stream started, unset means
