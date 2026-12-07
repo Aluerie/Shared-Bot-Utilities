@@ -35,13 +35,13 @@ def write_source(tmp_path: Path) -> Path:
     source = tmp_path / "src"
     (source / "ext").mkdir(parents=True)
     (source / "ext" / "things.py").write_text(SOURCE, encoding="utf-8")
-    (source / "shared").mkdir()
-    (source / "shared" / "skipped.py").write_text('QUERY = "SELECT * FROM elsewhere"\n', encoding="utf-8")
+    (source / "vendored").mkdir()
+    (source / "vendored" / "skipped.py").write_text('QUERY = "SELECT * FROM elsewhere"\n', encoding="utf-8")
     return source
 
 
 def test_find_queries_collects_literals_and_fstrings_separately(tmp_path: Path) -> None:
-    literals, fstrings = find_queries(write_source(tmp_path))
+    literals, fstrings = find_queries(write_source(tmp_path), exclude=("vendored",))
 
     assert [(q.location, q.sql.split()[0]) for q in literals] == [
         ("ext/things.py:4", "SELECT"),
@@ -50,9 +50,9 @@ def test_find_queries_collects_literals_and_fstrings_separately(tmp_path: Path) 
     assert [q.location for q in fstrings] == ["ext/things.py:12"]
 
 
-def test_find_queries_can_include_excluded_folders(tmp_path: Path) -> None:
-    literals, _ = find_queries(write_source(tmp_path), exclude=())
-    assert "shared/skipped.py:1" in [q.location for q in literals]
+def test_find_queries_skips_no_folders_by_default(tmp_path: Path) -> None:
+    literals, _ = find_queries(write_source(tmp_path))
+    assert "vendored/skipped.py:1" in [q.location for q in literals]
 
 
 @pytest.mark.skipif(DSN is None, reason="SHARED_TEST_POSTGRES is not set")

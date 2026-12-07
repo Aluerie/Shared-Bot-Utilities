@@ -63,12 +63,12 @@ def _docstring_ids(tree: ast.Module) -> set[int]:
     }
 
 
-def find_queries(source: Path, *, exclude: Iterable[str] = ("shared",)) -> tuple[list[Query], list[Query]]:
+def find_queries(source: Path, *, exclude: Iterable[str] = ()) -> tuple[list[Query], list[Query]]:
     """Find the SQL in the ``.py`` files under ``source``: string literals and f-strings, as two lists.
 
     A string counts as SQL when it starts with an uppercase ``SELECT``, ``INSERT``, ``UPDATE``, ``DELETE`` or ``WITH``
     and contains ``FROM``, ``INTO``, ``SET``, ``RETURNING`` or ``VALUES``. Docstrings never count. Folders named in
-    ``exclude`` are skipped (by default the ``shared`` submodule, whose own CI checks its SQL). For f-strings,
+    ``exclude`` are skipped, e.g. vendored code with its own checks. For f-strings,
     ``Query.sql`` holds only their literal parts.
     """
     excluded = set(exclude)

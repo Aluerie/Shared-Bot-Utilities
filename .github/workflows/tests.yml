@@ -26,22 +26,23 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-    defaults:
-      run:
-        # The code imports itself as `shared.*`, so it has to live in a folder named `shared`.
-        working-directory: shared
     steps:
       - uses: actions/checkout@v4
-        with:
-          path: shared
 
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
-          cache-dependency-glob: shared/uv.lock
 
       - name: Install dependencies
         run: uv sync --locked
+
+      - name: Ruff
+        run: |
+          uv run ruff check --output-format github
+          uv run ruff format --check
+
+      - name: Ty
+        run: uv run ty check
 
       - name: Run tests
         run: uv run pytest

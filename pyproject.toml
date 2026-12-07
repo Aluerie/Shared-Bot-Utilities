@@ -1,12 +1,10 @@
 [project]
-name = "shared"
+name = "shared-bot-utilities"
 version = "0.1.0"
 description = "Shared utilities, packages, small API wrappers for my bots."
 readme = ".github/README.md"
 requires-python = ">=3.15"
 license = { file = "LICENSE" }
-# Runtime dependencies of `shared` itself.
-# The bots that use this repo as a git submodule must have these in their own `pyproject.toml` too.
 dependencies = [
     "aiohttp",
     "asyncpg",
@@ -23,12 +21,16 @@ dependencies = [
     "uvloop ; sys_platform == 'linux'",
 ]
 
-[tool.uv]
-# This repo is not an installable package: it's imported as `shared` from the folder above it
-# (`src/` in the bots, the checkout folder's parent in CI).
-package = false
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+# The distribution is `shared-bot-utilities`, but the code imports itself as `shared`.
+module-name = "shared"
 
 [tool.uv.sources]
+# Sources only apply to the project being synced: the bots have to repeat this one in their own `pyproject.toml`.
 steamio = { git = "https://github.com/Aluerie/steam.py", rev = "main" }
 
 [dependency-groups]
@@ -36,13 +38,120 @@ dev = [
     "asyncpg-stubs",
     "pytest",
     "pytest-asyncio",
+    # the same versions as the bots: newer ty renamed some rules that `ty: ignore` comments here still use
+    "ruff==0.17.2",
+    "ty==0.0.91",
 ]
 
+
 [tool.pytest.ini_options]
-# `tests/` is a package (`shared.tests`), so pytest puts the folder above `shared/` on `sys.path`
-# and `import shared` works both from the bots (`src/`) and from a standalone checkout named `shared`.
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = ["--strict-markers", "--strict-config"]
 filterwarnings = ["error::pytest.PytestUnraisableExceptionWarning"]
+
+
+[tool.ty.rules]
+all = "error"
+dynamic-function-decorator-return = "ignore" # discord.py's `tasks.loop` and similar decorators return `Any`
+unsound-assignment = "ignore" # `Any` is fine
+unsound-return-statement = "ignore" # `Any` is fine
+unsound-yield = "ignore" # `Any` is fine
+
+
+[tool.ruff]
+preview = true
+line-length = 120
+target-version = "py315"
+exclude = [".venv"]
+src = ["src"]
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+    # Recommended to disable by https://docs.astral.sh/ruff/formatter/#conflicting-lint-rules
+    "tab-indentation",
+    "indentation-with-invalid-multiple",
+    "indentation-with-invalid-multiple-comment",
+    "over-indented",
+    "incorrect-blank-line-before-class",
+    "docstring-tab-indentation",
+    "triple-single-quotes",
+    "bad-quotes-inline-string",
+    "bad-quotes-multiline-string",
+    "bad-quotes-docstring",
+    "avoidable-escaped-quote",
+    "unnecessary-escaped-quote",
+    "missing-trailing-comma",
+    "prohibited-trailing-comma",
+    "multi-line-implicit-string-concatenation",
+    # Docstring related
+    "docstring-missing-exception",
+    "docstring-missing-returns",
+    "docstring-missing-yields",
+    "undocumented-magic-method",
+    # Complexity memes
+    "complex-structure",
+    "too-many-arguments",
+    "too-many-branches",
+    "too-many-locals",
+    "too-many-positional-arguments",
+    "too-many-public-methods",
+    "too-many-return-statements",
+    "too-many-statements",
+    "too-many-statements-in-try-clause",
+    # Todo
+    "TD",  # I use TODO Tree VSCode extension for this
+    "FIX",
+    # Other (uncategorized) Rules
+    "ambiguous-unicode-character-string",
+    "any-type",
+    "assert", # assert is fine for "casting" type checks and in tests
+    "commented-out-code",
+    "implicit-namespace-package", # Annoying rule, it doesn't know what **I** want to be an implicit namespace-package
+    "magic-value-comparison", # I hate this rule (quoting @AbstractUmbra)
+    "no-self-use",
+    "non-empty-init-module", # we do some stuff here
+    "suspicious-non-cryptographic-random-usage",
+    "undefined-local-with-import-star",
+    "undefined-local-with-import-star-usage",
+    # Logging: we use `loguru` with `{}` formatting, these rules assume standard `logging` with `%s` formatting
+    "logging-too-many-args",
+    "logging-too-few-args",
+]
+extend-select = [
+    # NumPy Doc convention turns these rules off
+    "multi-line-summary-first-line",
+    "undocumented-param",
+]
+unfixable = [
+    "commented-out-code",
+    "unused-noqa",
+]
+flake8-quotes.inline-quotes = "double"
+logger-objects = ["loguru.logger"] # so `blind-except` etc. know `logger.exception` logs the traceback
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*.py" = [
+    "D",
+    "DOC",
+    "ARG",                         # fixtures and fakes often take arguments they don't use
+    "private-member-access",       # tests poke at private members
+    "hardcoded-password-func-arg", # fake credentials
+    "unused-async",                # fake coroutines stand in for real async APIs
+    "pytest-fixture-autouse",
+]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+skip-magic-trailing-comma = false
+line-ending = "auto"
+
+[tool.ruff.lint.isort]
+split-on-trailing-comma = true
+combine-as-imports = true
+
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"

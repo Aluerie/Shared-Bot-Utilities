@@ -4,10 +4,10 @@
 
 Shared utilities, concepts and small API wrappers for my bots.
 
-At some point I realized that the `utils` folders in [@Aluerie/AluBot](<https://github.com/Aluerie/AluBot>) and [@Aluerie/IrenesBot](<https://github.com/Aluerie/IrenesBot>) held "same but different" files. So, in the spirit of DRY (don't repeat yourself), I moved them into this repository, and both bots now use it as a git submodule.
+At some point I realized that the `utils` folders in [@Aluerie/AluBot](<https://github.com/Aluerie/AluBot>) and [@Aluerie/IrenesBot](<https://github.com/Aluerie/IrenesBot>) held "same but different" files. So, in the spirit of DRY (don't repeat yourself), I moved them into this repository, and my bots now install it as a package.
 
 > [!NOTE]
-> This is not a PyPI package and is not meant to be installed. It's a folder of modules that the bots import directly.
+> This is not on PyPI. The bots install it from a checkout of this repository that sits next to them.
 
 ## What's inside
 
@@ -32,26 +32,33 @@ At some point I realized that the `utils` folders in [@Aluerie/AluBot](<https://
 
 ## Using it in a bot
 
-The code imports itself as `shared` (e.g. `from shared import errors`). So the folder must be named `shared`, and its parent folder must be on `sys.path`. In the bots, that parent is `src/`.
+The package is `shared-bot-utilities`, and the code imports itself as `shared` (e.g. `from shared import errors`).
+Each bot installs it, editable, from a checkout of this repository next to the bot's own folder:
 
-```sh
-# add it to a bot
-git submodule add https://github.com/Aluerie/Shared-Bot-Utilities src/shared
-
-# clone a bot together with it
-git clone --recurse-submodules https://github.com/Aluerie/AluBot
-
-# pull the latest version into a bot
-git submodule update --remote src/shared
+```text
+CODE/
+├── AluBot/
+├── Dota2Bot/
+├── IreBot/
+└── Shared-Bot-Utilities/   <- this repository
 ```
 
-After updating, commit the new submodule commit in the bot's repository.
+```toml
+# the bot's pyproject.toml
+[project]
+dependencies = ["shared-bot-utilities", ...]
+
+[tool.uv.sources]
+shared-bot-utilities = { path = "../Shared-Bot-Utilities", editable = true }
+```
+
+So an edit here shows up in every bot right away, without any version bumps. The other side of that: every bot runs whatever this checkout has, so push changes here before pushing a bot that needs them. The bots' CI and VPS deploys clone or pull this repository next to the bot before `uv sync`.
 
 ### Dependencies and tooling
 
-* The runtime dependencies of `shared` are listed in [`pyproject.toml`](../pyproject.toml). Each bot has to list them in its own `pyproject.toml` too, because the bot's environment is the one that runs the code.
-* Formatting, linting and type-checking rules come from the bot that contains the submodule. This repository's `pyproject.toml` has no `[tool.ruff]` or `[tool.ty]` sections on purpose, so the bot's config is the one that applies.
-* The bot's ruff config needs some per-file ignores for `**/tests/**/*.py` (docstrings on test functions and the like); copy them from AluBot's `pyproject.toml`.
+* The runtime dependencies are in [`pyproject.toml`](../pyproject.toml), and the bots get them by installing the package. Only `[tool.uv.sources]` entries (like the `steamio` fork) don't carry over: uv reads sources from the project it syncs, so each bot has to repeat them.
+* After changing the dependencies here, run `uv lock` in each bot, because their `uv.lock` records them.
+* This repository has its own ruff, ty and pytest config, and its CI runs all three. Its ruff and ty versions are pinned to the bots' versions.
 
 ## License
 
