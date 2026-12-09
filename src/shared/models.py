@@ -2,7 +2,8 @@
 # Licensed under MPL-2.0, see the LICENSE file for details.
 """Typed and validated data where it enters a bot: database rows and HTTP API responses.
 
-Declare the shape as a dataclass with `@db_row` or `@api_model`, then read the data through the helpers here:
+Declare the shape as a dataclass with `@db_row` or `@api_model`, then read the data through the helpers here
+(or the same-named methods of `shared.concepts.db.Pool` and its connections):
 the type checker infers the type from the call, and pydantic checks at runtime that the data really has that shape.
 
 ```py
@@ -12,7 +13,7 @@ class TagRow:
     tag_content: str
 
 
-rows = await fetch_as(pool, TagRow, "SELECT tag_name, tag_content FROM tags")  # list[TagRow]
+rows = await bot.pool.fetch_as(TagRow, "SELECT tag_name, tag_content FROM tags")  # list[TagRow]
 ```
 
 Both decorators make a frozen, slotted pydantic dataclass in strict mode: values are checked, never converted,
