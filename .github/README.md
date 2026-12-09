@@ -17,7 +17,7 @@ At some point I realized that the `utils` folders in [@Aluerie/AluBot](<https://
 | `concepts` | Building blocks for the bots: `BotBase`, the error notification manager, a `tasks.loop` subclass with error notifications, logging setup, the Discord webhook log mirror, the database pool (`concepts.db.Pool`, asyncpg's with the typed `fetch_as` & co. methods), and `migrations`: numbered SQL files in a bot's `migrations/` folder, applied once each, in order, when the bot starts. |
 | `apis` | Small async clients: Steam Web API, dota2.com datafeed, OpenDota, Stratz, 7TV, and the local API of my Dota2Bot. |
 | `typings` | `TypedDict` schemas of those APIs' responses. |
-| `models` | Typed data validated at runtime with pydantic: `@db_row` and `@api_model` dataclasses, `fetch_as`/`fetchrow_as`/`fetchcol_as`/`fetchval_as` to read query results into them (or into plain types), also as methods of the bots' pool and its connections, and `parse_json` for API responses. |
+| `models` | Typed data validated at runtime with pydantic: `@db_row` and `@api_model` dataclasses, and `parse_json` for API responses. The pool's `fetch_as`/`fetchrow_as`/`fetchcol_as`/`fetchval_as` methods read query results into them (or into plain types). |
 | `cache` | `@cache` for async functions (LRU, timed or unlimited) and `ExpiringCache`. |
 | `clock` | Datetime helpers: human-readable time differences and Discord timestamps. |
 | `fmt` | Text formatting: codeblocks, plurals, ordinals, pretty-printed mappings for embeds. |

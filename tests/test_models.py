@@ -5,18 +5,17 @@
 import dataclasses
 import datetime as dt
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Annotated, Any, cast, override
+from typing import TYPE_CHECKING, Annotated, Any, override
 
 import pydantic
 import pytest
 from pydantic import Field
 
-from shared.models import api_model, db_row, fetch_as, fetchcol_as, fetchrow_as, fetchval_as, parse_json
+from shared.concepts.db import TypedQueries
+from shared.models import api_model, db_row, parse_json
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-
-    from shared.models import Executor
 
 NOW = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
 
@@ -58,7 +57,7 @@ class Record(Mapping[str, Any]):
         return len(self.data)
 
 
-class FakePool:
+class FakePool(TypedQueries):
     """Answers every query with the given rows, like asyncpg does (dicts stand in for records)."""
 
     def __init__(self, rows: list[dict[str, Any]]) -> None:
@@ -74,8 +73,8 @@ class FakePool:
         return list(self.rows[0].values())[column] if self.rows else None
 
 
-def pool(*rows: dict[str, Any]) -> Executor:
-    return cast("Executor", FakePool(list(rows)))
+def pool(*rows: dict[str, Any]) -> FakePool:
+    return FakePool(list(rows))
 
 
 def test_db_row_is_a_frozen_slotted_dataclass() -> None:
@@ -87,7 +86,7 @@ def test_db_row_is_a_frozen_slotted_dataclass() -> None:
 
 
 async def test_fetch_as() -> None:
-    rows = await fetch_as(pool({"id": 1, "name": "a", "at": NOW}, {"id": 2, "name": None, "at": NOW}), Row, "")
+    rows = await pool({"id": 1, "name": "a", "at": NOW}, {"id": 2, "name": None, "at": NOW}).fetch_as(Row, "")
     assert rows == [Row(id=1, name="a", at=NOW), Row(id=2, name=None, at=NOW)]
 
 
@@ -102,27 +101,27 @@ async def test_fetch_as() -> None:
 )
 async def test_fetch_as_rejects(row: dict[str, Any]) -> None:
     with pytest.raises(pydantic.ValidationError):
-        await fetch_as(pool(row), Row, "")
+        await pool(row).fetch_as(Row, "")
 
 
 async def test_fetchrow_as() -> None:
-    assert await fetchrow_as(pool({"id": 1, "name": "a", "at": NOW}), Row, "") == Row(id=1, name="a", at=NOW)
-    assert await fetchrow_as(pool(), Row, "") is None
+    assert await pool({"id": 1, "name": "a", "at": NOW}).fetchrow_as(Row, "") == Row(id=1, name="a", at=NOW)
+    assert await pool().fetchrow_as(Row, "") is None
 
 
 async def test_fetchval_as() -> None:
-    assert await fetchval_as(pool({"count": 3}), int, "") == 3
-    assert await fetchval_as(pool({"name": None}), str, "") is None
-    assert await fetchval_as(pool(), str, "") is None
+    assert await pool({"count": 3}).fetchval_as(int, "") == 3
+    assert await pool({"name": None}).fetchval_as(str, "") is None
+    assert await pool().fetchval_as(str, "") is None
     with pytest.raises(pydantic.ValidationError):
-        await fetchval_as(pool({"count": "3"}), int, "")
+        await pool({"count": "3"}).fetchval_as(int, "")
 
 
 async def test_fetchcol_as() -> None:
-    assert await fetchcol_as(pool({"name": "a"}, {"name": "b"}), str, "") == ["a", "b"]
-    assert await fetchcol_as(pool(), str, "") == []
+    assert await pool({"name": "a"}, {"name": "b"}).fetchcol_as(str, "") == ["a", "b"]
+    assert await pool().fetchcol_as(str, "") == []
     with pytest.raises(pydantic.ValidationError):
-        await fetchcol_as(pool({"name": "a"}, {"name": None}), str, "")
+        await pool({"name": "a"}, {"name": None}).fetchcol_as(str, "")
 
 
 def test_parse_json() -> None:

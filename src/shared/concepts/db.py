@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import functools
 import sys
 from typing import TYPE_CHECKING, Any, Protocol, cast, override
 
@@ -11,8 +12,7 @@ import asyncpg
 import click
 import orjson
 from loguru import logger
-
-from shared import models
+from pydantic import ConfigDict, TypeAdapter
 
 from . import migrations
 
@@ -20,34 +20,48 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator
     from pathlib import Path
 
-    from shared.models import Executor
+    from asyncpg.pool import PoolConnectionProxy
+
+    type _Executor = asyncpg.Pool[Any] | asyncpg.Connection[Any] | PoolConnectionProxy[Any]
 
 __all__ = ("Connection", "Pool", "TypedQueries", "create_pool", "try_create_pool")
+
+
+@functools.cache
+def _scalar_adapter(tp: type) -> TypeAdapter[Any]:
+    return TypeAdapter(tp, config=ConfigDict(strict=True))
 
 
 class TypedQueries:
     """Methods that read query results into validated types, for the pool and its connections.
 
-    They are the functions of `shared.models`, so see there for how they validate.
+    Rows go into `shared.models.db_row` classes, single values into plain types such as `int` or `str`.
+    Validation is strict (see `shared.models`): data that doesn't match the type raises `pydantic.ValidationError`.
     """
 
     __slots__ = ()
 
     async def fetch_as[T](self, model: Callable[..., T], query: str, *args: object) -> list[T]:
         """Run a query and validate every row it returns into ``model``, a `db_row` class."""
-        return await models.fetch_as(cast("Executor", self), model, query, *args)
+        return [model(**row) for row in await cast("_Executor", self).fetch(query, *args)]
 
     async def fetchrow_as[T](self, model: Callable[..., T], query: str, *args: object) -> T | None:
         """Run a query and validate its first row into ``model``, a `db_row` class; `None` if it returned no rows."""
-        return await models.fetchrow_as(cast("Executor", self), model, query, *args)
+        row = await cast("_Executor", self).fetchrow(query, *args)
+        return None if row is None else model(**row)
 
     async def fetchcol_as[T](self, tp: type[T], query: str, *args: object, column: int = 0) -> list[T]:
-        """Run a query and validate one value of every row it returns as ``tp``, a plain type such as `int`."""
-        return await models.fetchcol_as(cast("Executor", self), tp, query, *args, column=column)
+        """Run a query and validate one value of every row it returns as ``tp``, a plain type such as `int`.
+
+        For queries that select a single column, where a `db_row` class would be overkill. NULL fails validation.
+        """
+        adapter = _scalar_adapter(tp)
+        return [adapter.validate_python(row[column]) for row in await cast("_Executor", self).fetch(query, *args)]
 
     async def fetchval_as[T](self, tp: type[T], query: str, *args: object, column: int = 0) -> T | None:
         """Run a query and validate one value of its first row as ``tp``; `None` for no rows or NULL."""
-        return await models.fetchval_as(cast("Executor", self), tp, query, *args, column=column)
+        value = await cast("_Executor", self).fetchval(query, *args, column=column)
+        return None if value is None else _scalar_adapter(tp).validate_python(value)
 
 
 class Connection(TypedQueries, asyncpg.Connection):
