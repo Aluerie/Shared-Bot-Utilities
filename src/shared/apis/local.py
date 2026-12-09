@@ -3,12 +3,10 @@
 """Local API.
 
 In the past, I was running Dota 2 Client from steamIO in the same process as my twitch/discord bots.
-However, there are seemingly multiple unsolvable issues that comes to such structure
-* If steam is down (even Tuesday Maintenance) then both bots go down;
-* steamIO has some issue with reconnecting to steam;
-
-In the end, it seems that the best solution to this problem is run steam bot in a separate process so if
-it dies/struggles then my twitch/discord bots are unaffected.
+Back then steamIO couldn't reconnect to Steam, so every Steam outage (even Tuesday Maintenance) took
+the twitch/discord bots down with it. My steam.py fork has reconnected on its own since December 2026,
+but keeping the steam bot in a separate process still means that if it dies/struggles,
+my twitch/discord bots are unaffected.
 
 So currently, Dota2Bot hosts its API at localhost:8000.
 Mostly, Dota 2 and steam related functionality. Maybe more incoming in future.
