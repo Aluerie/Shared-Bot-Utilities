@@ -9,7 +9,13 @@ but keeping the steam bot in a separate process still means that if it dies/stru
 my twitch/discord bots are unaffected.
 
 So currently, Dota2Bot hosts its API at localhost:8000.
-Mostly, Dota 2 and steam related functionality. Maybe more incoming in future.
+It is the only way into Dota2Bot's data: the other bots don't read its database tables.
+
+The Pydantic models below are the contract of the API. Dota2Bot builds its responses from them
+(FastAPI validates and serializes them) and :class:`LocalAPI` parses the responses back into them.
+
+JSON field names stay as they are on the wire (``hero_id``, ``start_time``) while the attributes are
+nicer to use (``hero``, ``start_dt``): see ``validation_alias`` and ``serialization_alias`` of such fields.
 """
 
 from __future__ import annotations
@@ -17,16 +23,34 @@ from __future__ import annotations
 import datetime as dt
 from enum import Enum, IntEnum
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Any, Final, override
+from typing import Annotated, Any, Final, Literal
 from urllib.parse import quote
 
 import aiohttp
+from pydantic import AliasChoices, BaseModel, Field, PlainSerializer, PlainValidator, TypeAdapter, ValidationError
 from steam.ext.dota2 import GameMode, Hero, LobbyType
 
 from shared import errors
 
-if TYPE_CHECKING:
-    from shared.typings import local as schemas
+__all__ = (
+    "PLAYER_COLORS",
+    "Category",
+    "Friend",
+    "FriendLiveMatch",
+    "FriendLiveMatchPlayer",
+    "LastGame",
+    "LocalAPI",
+    "MatchState",
+    "MinimalMatch",
+    "MinimalMatchPlayer",
+    "PlayedWith",
+    "PreviousMatch",
+    "ProfileCard",
+    "SessionMatch",
+    "SteamUser",
+    "StreamerAccount",
+    "TagLiteral",
+)
 
 # Colors of the player slots in a Dota 2 match, in the order of the slots.
 PLAYER_COLORS: Final = (
@@ -80,49 +104,59 @@ class Category(Enum):
                 return Category.Other
 
 
-class Friend:
-    """A streamer from the Dota2Bot's friend list and what they are doing at the moment."""
+# --- FIELD TYPES ------------------------------------------------------------------------------------------------------
 
-    def __init__(self, data: schemas.Friend) -> None:
-        self.id: int = data["id"]
-        self.name: str = data["name"]
-        self.is_playing_dota: bool = data["is_playing_dota"]
-        self.status: str = data["status"]
-        self.rich_presence: str = data["rich_presence"]
-        self.raw_rich_presence: dict[str, str] = data["raw_rich_presence"]
-        self.party: list[int] = data["party"]
-        self.live_match: FriendLiveMatch | None = FriendLiveMatch(data["live_match"]) if data["live_match"] else None
+type TagLiteral = Literal["playing", "spectating", "unsupported"]
 
-
-class FriendLiveMatch:
-    """A match the streamer is currently playing or spectating.
-
-    Most of the data is `None` or empty until the Dota2Bot manages to gather it.
-    """
-
-    def __init__(self, data: schemas.StreamerLiveMatch) -> None:
-        self.id: int | None = data.get("id")
-        self.game_mode: GameMode | None = GameMode.try_value(gm) if (gm := data.get("game_mode")) is not None else None
-        self.lobby_type: LobbyType | None = (
-            LobbyType.try_value(lt) if (lt := data.get("lobby_type")) is not None else None
-        )
-        self.tag: str = data["tag"]
-        self.message: str = data["message"]
-        self.server_steam_id: int | None = data["server_steam_id"]
-        self.players: list[FriendLiveMatchPlayer] = [FriendLiveMatchPlayer(p) for p in data["players"]]
-        self.average_mmr: int | None = data["average_mmr"]
-        self.state: MatchState = MatchState(data["state"])
+# steam.py's enums are ints on the wire. `try_value` keeps values the library doesn't know yet (e.g. a brand-new hero)
+# instead of failing the whole response.
+type HeroField = Annotated[
+    Hero, PlainValidator(Hero.try_value, json_schema_input_type=int), PlainSerializer(int, return_type=int)
+]
+type GameModeField = Annotated[
+    GameMode, PlainValidator(GameMode.try_value, json_schema_input_type=int), PlainSerializer(int, return_type=int)
+]
+type LobbyTypeField = Annotated[
+    LobbyType, PlainValidator(LobbyType.try_value, json_schema_input_type=int), PlainSerializer(int, return_type=int)
+]
+# Whole seconds on the wire, Pydantic would send ISO 8601 durations (`PT40M`) otherwise.
+type SecondsField = Annotated[dt.timedelta, PlainSerializer(lambda d: int(d.total_seconds()), return_type=int)]
 
 
-class FriendLiveMatchPlayer:
+def _hero_field() -> Any:
+    """Field for a hero: ``hero_id`` on the wire, ``hero`` in Python."""
+    return Field(validation_alias=AliasChoices("hero_id", "hero"), serialization_alias="hero_id")
+
+
+def _start_dt_field() -> Any:
+    """Field for a match start: ``start_time`` on the wire, ``start_dt`` in Python."""
+    return Field(validation_alias=AliasChoices("start_time", "start_dt"), serialization_alias="start_time")
+
+
+# --- MODELS -----------------------------------------------------------------------------------------------------------
+
+
+class SteamUser(BaseModel):
+    """A Steam user."""
+
+    id: int
+    name: str
+
+
+class ProfileCard(BaseModel):
+    """Dota 2 profile card of an account."""
+
+    rank_display_name: str
+
+
+class FriendLiveMatchPlayer(BaseModel):
     """A player of a live match."""
 
-    def __init__(self, data: schemas.StreamerLiveMatchPlayer) -> None:
-        self.id: int = data["id"]
-        self.player_slot: int = data["player_slot"]
-        self.lifetime_games: int = data["lifetime_games"]
-        self.rank_display_name: str = data["rank_display_name"]
-        self.hero: Hero = Hero.try_value(data["hero_id"])
+    id: int
+    player_slot: int
+    lifetime_games: int
+    rank_display_name: str
+    hero: HeroField = _hero_field()
 
     @property
     def color(self) -> str:
@@ -135,15 +169,45 @@ class FriendLiveMatchPlayer:
         return self.hero.name if self.hero else self.color
 
 
-class MatchBase:
+class FriendLiveMatch(BaseModel):
+    """A match the streamer is currently playing or spectating.
+
+    Most of the data is `None` or empty until the Dota2Bot manages to gather it.
+    """
+
+    id: int | None
+    game_mode: GameModeField | None
+    lobby_type: LobbyTypeField | None
+    tag: TagLiteral
+    message: str
+    server_steam_id: int | None
+    players: list[FriendLiveMatchPlayer]
+    started_at: dt.datetime
+    average_mmr: int | None
+    state: MatchState
+
+
+class Friend(BaseModel):
+    """A streamer from the Dota2Bot's friend list and what they are doing at the moment."""
+
+    id: int
+    name: str
+    is_playing_dota: bool
+    status: str
+    party: list[int]
+    rich_presence: str
+    raw_rich_presence: dict[str, str]
+    live_match: FriendLiveMatch | None
+
+
+class MatchBase(BaseModel):
     """Data common for all kinds of finished matches."""
 
-    def __init__(self, *, match_id: int, game_mode: int, lobby_type: int, start_time: str, duration: int) -> None:
-        self.id: int = match_id
-        self.game_mode: GameMode = GameMode.try_value(game_mode)
-        self.lobby_type: LobbyType = LobbyType.try_value(lobby_type)
-        self.start_dt: dt.datetime = dt.datetime.fromisoformat(start_time)
-        self.duration: dt.timedelta = dt.timedelta(seconds=duration)
+    id: int
+    game_mode: GameModeField
+    lobby_type: LobbyTypeField
+    start_dt: dt.datetime = _start_dt_field()
+    duration: SecondsField
 
     @property
     def end_dt(self) -> dt.datetime:
@@ -156,82 +220,76 @@ class MatchBase:
         return Category.create(self.lobby_type, self.game_mode)
 
 
+class MinimalMatchPlayer(BaseModel):
+    """A player of a minimal match."""
+
+    id: int
+    hero: HeroField = _hero_field()
+    kills: int
+    deaths: int
+    assists: int
+
+
 class MinimalMatch(MatchBase):
     """Minimal information about a match: scores and players' KDA."""
 
-    def __init__(self, data: schemas.MinimalMatch) -> None:
-        super().__init__(
-            match_id=data["id"],
-            game_mode=data["game_mode"],
-            lobby_type=data["lobby_type"],
-            start_time=data["start_time"],
-            duration=data["duration"],
-        )
-        self.players: list[MinimalMatchPlayer] = [MinimalMatchPlayer(p) for p in data["players"]]
-        self.radiant_score: int = data["radiant_score"]
-        self.dire_score: int = data["dire_score"]
-
-    @override
-    def __repr__(self) -> str:
-        return f"<MinimalMatch id={self.id}>"
-
-
-class MinimalMatchPlayer:
-    """A player of a minimal match."""
-
-    def __init__(self, data: schemas.MinimalMatchPlayer) -> None:
-        self.id: int = data["id"]
-        self.hero: Hero = Hero.try_value(data["hero_id"])
-        self.kills: int = data["kills"]
-        self.deaths: int = data["deaths"]
-        self.assists: int = data["assists"]
-
-    @override
-    def __repr__(self) -> str:
-        return f"<MinimalMatchPlayer id={self.id} hero={self.hero!r}>"
+    outcome: int  # MatchOutcome
+    radiant_score: int
+    dire_score: int
+    players: list[MinimalMatchPlayer]
 
 
 class PreviousMatch(MatchBase):
     """A match from the account's match history."""
 
-    def __init__(self, data: schemas.PreviousMatch) -> None:
-        super().__init__(
-            match_id=data["id"],
-            game_mode=data["game_mode"],
-            lobby_type=data["lobby_type"],
-            start_time=data["start_time"],
-            duration=data["duration"],
-        )
-        self.hero: Hero = Hero.try_value(data["hero_id"])
-        self.win: bool = data["win"]
-        self.abandon: bool = data["abandon"]
-
-    @override
-    def __repr__(self) -> str:
-        return f"<PreviousMatch id={self.id} hero={self.hero!r} win={self.win}>"
+    hero: HeroField = _hero_field()
+    win: bool
+    abandon: bool
 
 
-class ProfileCard:
-    """Dota 2 profile card of an account."""
+class StreamerAccount(BaseModel):
+    """The Steam account a Twitch streamer has been seen on last in Dota 2."""
 
-    def __init__(self, data: schemas.ProfileCard) -> None:
-        self.rank_display_name: str = data["rank_display_name"]
-
-    @override
-    def __repr__(self) -> str:
-        return f"<ProfileCard rank={self.rank_display_name}>"
+    friend_id: int
+    last_seen: dt.datetime | None
 
 
-class SteamUser:
-    """A Steam user."""
+class LastGame(BaseModel):
+    """The streamer's last finished game."""
 
-    def __init__(self, data: schemas.SteamUser) -> None:
-        self.id: int = data["id"]
-        self.name: str = data["name"]
+    friend_id: int
+    """Steam friend id of the streamer's account that has played the game: identifies them among the players."""
+    match: MinimalMatch
 
-    @override
-    def __repr__(self) -> str:
-        return f"<SteamUser id={self.id} name={self.name!r}>"
+
+class SessionMatch(BaseModel):
+    """A streamer's match of the current gaming session, for the !wl command."""
+
+    friend_id: int
+    start_dt: dt.datetime = _start_dt_field()
+    lobby_type: LobbyTypeField
+    game_mode: GameModeField
+    outcome: int | None  # MatchOutcome, `None` while the outcome is not known yet
+    player_slot: int
+    abandon: bool | None
+
+    @property
+    def category(self) -> Category:
+        """Category of the match for the !wl command."""
+        return Category.create(self.lobby_type, self.game_mode)
+
+
+class PlayedWith(BaseModel):
+    """A player of a match whom the streamer has already played with during the gaming session."""
+
+    friend_id: int
+    hero: HeroField = _hero_field()
+    """The hero the player had in that earlier match."""
+    matches_ago: int
+    """How many matches back that was: ``1`` is the previous match."""
+
+
+# --- CLIENT -----------------------------------------------------------------------------------------------------------
 
 
 class LocalAPI:
@@ -243,12 +301,13 @@ class LocalAPI:
         self.session: aiohttp.ClientSession = session
         self._api_key: str = api_key
 
-    async def _invoke(self, endpoint: str, *, method: str = "GET", **params: str | int) -> Any:
+    async def _invoke(self, endpoint: str, *, method: str = "GET", **params: str | int | None) -> Any:
+        query = {key: value for key, value in params.items() if value is not None}
         try:
             async with self.session.request(
                 method,
                 f"{self.BASE_URL}{endpoint}",
-                params=params or None,
+                params=query or None,
                 headers={"X-API-Key": self._api_key},
                 timeout=aiohttp.ClientTimeout(total=15),
             ) as resp:
@@ -282,6 +341,20 @@ class LocalAPI:
         msg = "Dota2Bot didn't understand the request, please ask Irene to fix it"
         raise errors.RespondWithError(msg)
 
+    async def _get[T](
+        self, adapter: TypeAdapter[T], endpoint: str, *, method: str = "GET", **params: str | int | None
+    ) -> T:
+        """Call an endpoint and parse its response with the adapter."""
+        data = await self._invoke(endpoint, method=method, **params)
+        try:
+            return adapter.validate_python(data)
+        except ValidationError:
+            # e.g. one of the bots runs an older version of this contract, because it hasn't been redeployed yet
+            msg = "Dota2Bot's answer doesn't match what I expect, please ask Irene to fix it"
+            raise errors.RespondWithError(msg) from None
+
+    # --- Steam & Dota 2 ---
+
     async def get_friend(self, friend_id: int) -> Friend:
         """Get a streamer from the Dota2Bot's friend list.
 
@@ -290,18 +363,15 @@ class LocalAPI:
         friend_id
             Steam friend id (account id) of the streamer.
         """
-        data: schemas.Friend = await self._invoke(f"/friend/{friend_id}")
-        return Friend(data)
+        return await self._get(_FRIEND, f"/friend/{friend_id}")
 
     async def get_minimal_match(self, match_id: int) -> MinimalMatch:
         """Get minimal information about a finished match."""
-        data: schemas.MinimalMatch = await self._invoke(f"/minimal/{match_id}")
-        return MinimalMatch(data)
+        return await self._get(_MINIMAL_MATCH, f"/minimal/{match_id}")
 
     async def get_profile_card(self, friend_id: int) -> ProfileCard:
         """Get Dota 2 profile card of an account."""
-        data: schemas.ProfileCard = await self._invoke(f"/profile_card/{friend_id}")
-        return ProfileCard(data)
+        return await self._get(_PROFILE_CARD, f"/profile_card/{friend_id}")
 
     async def get_previous_match(self, friend_id: int, index: int = 0) -> PreviousMatch:
         """Get a match from the account's match history.
@@ -313,22 +383,68 @@ class LocalAPI:
         index
             How far to look back: 0 is the latest match, 1 is the one before it, and so on.
         """
-        data: schemas.PreviousMatch = await self._invoke(f"/previous_match/{friend_id}", index=index)
-        return PreviousMatch(data)
+        return await self._get(_PREVIOUS_MATCH, f"/previous_match/{friend_id}", index=index)
 
     async def get_steam_user(self, friend_id: int) -> SteamUser:
         """Get a Steam user by their friend id (account id)."""
-        data: schemas.SteamUser = await self._invoke(f"/steam_user/{friend_id}")
-        return SteamUser(data)
+        return await self._get(_STEAM_USER, f"/steam_user/{friend_id}")
 
     async def get_steam_user_convert(self, argument: str) -> SteamUser:
         """Get a Steam user by any kind of Steam ID or by a profile url."""
-        data: schemas.SteamUser = await self._invoke(f"/steam_user_convert/{quote(argument, safe='')}")
-        return SteamUser(data)
+        return await self._get(_STEAM_USER, f"/steam_user_convert/{quote(argument, safe='')}")
+
+    # --- Streamers ---
 
     async def post_accept_invite(self, friend_id: int, twitch_id: str) -> SteamUser:
         """Allow the Dota2Bot to accept a friend invite from the Steam user for the next few minutes."""
-        data: schemas.SteamUser = await self._invoke(
-            "/accept_invite/", method="POST", friend_id=friend_id, twitch_id=twitch_id
+        return await self._get(_STEAM_USER, "/accept_invite/", method="POST", friend_id=friend_id, twitch_id=twitch_id)
+
+    async def get_streamer(self, twitch_id: str) -> StreamerAccount:
+        """Get the Steam account the streamer has been seen on last: the one the bots' commands are about."""
+        return await self._get(_STREAMER_ACCOUNT, f"/streamer/{quote(twitch_id, safe='')}")
+
+    async def delete_streamer(self, twitch_id: str) -> list[int]:
+        """Forget all Steam accounts of the streamer, together with their match history.
+
+        Returns
+        -------
+        list[int]
+            Friend ids of the forgotten accounts.
+        """
+        return await self._get(_FRIEND_IDS, f"/streamer/{quote(twitch_id, safe='')}", method="DELETE")
+
+    async def get_last_game(self, twitch_id: str) -> LastGame:
+        """Get the streamer's last finished game."""
+        return await self._get(_LAST_GAME, f"/streamer/{quote(twitch_id, safe='')}/last_game")
+
+    async def get_session_matches(self, twitch_id: str, since: dt.datetime | None = None) -> list[SessionMatch]:
+        """Get the streamer's finished and pending matches of the current gaming session, the newest first.
+
+        Parameters
+        ----------
+        twitch_id
+            Twitch id of the streamer.
+        since
+            Only the matches started after this, e.g. the start of the stream.
+        """
+        return await self._get(
+            _SESSION_MATCHES,
+            f"/streamer/{quote(twitch_id, safe='')}/session_matches",
+            since=since.isoformat() if since else None,
         )
-        return SteamUser(data)
+
+    async def get_played_with(self, twitch_id: str, match_id: int) -> list[PlayedWith]:
+        """Get the players of the match whom the streamer has already played with during the gaming session."""
+        return await self._get(_PLAYED_WITH, f"/streamer/{quote(twitch_id, safe='')}/played_with/{match_id}")
+
+
+_FRIEND = TypeAdapter(Friend)
+_MINIMAL_MATCH = TypeAdapter(MinimalMatch)
+_PROFILE_CARD = TypeAdapter(ProfileCard)
+_PREVIOUS_MATCH = TypeAdapter(PreviousMatch)
+_STEAM_USER = TypeAdapter(SteamUser)
+_STREAMER_ACCOUNT = TypeAdapter(StreamerAccount)
+_FRIEND_IDS = TypeAdapter(list[int])
+_LAST_GAME = TypeAdapter(LastGame)
+_SESSION_MATCHES = TypeAdapter(list[SessionMatch])
+_PLAYED_WITH = TypeAdapter(list[PlayedWith])
