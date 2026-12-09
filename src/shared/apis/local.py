@@ -38,7 +38,6 @@ __all__ = (
     "Friend",
     "FriendLiveMatch",
     "FriendLiveMatchPlayer",
-    "LastGame",
     "LocalAPI",
     "MatchState",
     "MinimalMatch",
@@ -254,14 +253,6 @@ class StreamerAccount(BaseModel):
     last_seen: dt.datetime | None
 
 
-class LastGame(BaseModel):
-    """The streamer's last finished game."""
-
-    friend_id: int
-    """Steam friend id of the streamer's account that has played the game: identifies them among the players."""
-    match: MinimalMatch
-
-
 class SessionMatch(BaseModel):
     """A streamer's match of the current gaming session, for the !wl command."""
 
@@ -404,7 +395,7 @@ class LocalAPI:
         return await self._get(_STREAMER_ACCOUNT, f"/streamer/{quote(twitch_id, safe='')}")
 
     async def delete_streamer(self, twitch_id: str) -> list[int]:
-        """Forget all Steam accounts of the streamer, together with their match history.
+        """Forget all Steam accounts of the streamer. Their match history goes with Dota2Bot's next clean up.
 
         Returns
         -------
@@ -412,10 +403,6 @@ class LocalAPI:
             Friend ids of the forgotten accounts.
         """
         return await self._get(_FRIEND_IDS, f"/streamer/{quote(twitch_id, safe='')}", method="DELETE")
-
-    async def get_last_game(self, twitch_id: str) -> LastGame:
-        """Get the streamer's last finished game."""
-        return await self._get(_LAST_GAME, f"/streamer/{quote(twitch_id, safe='')}/last_game")
 
     async def get_session_matches(self, twitch_id: str, since: dt.datetime | None = None) -> list[SessionMatch]:
         """Get the streamer's finished and pending matches of the current gaming session, the newest first.
@@ -445,6 +432,5 @@ _PREVIOUS_MATCH = TypeAdapter(PreviousMatch)
 _STEAM_USER = TypeAdapter(SteamUser)
 _STREAMER_ACCOUNT = TypeAdapter(StreamerAccount)
 _FRIEND_IDS = TypeAdapter(list[int])
-_LAST_GAME = TypeAdapter(LastGame)
 _SESSION_MATCHES = TypeAdapter(list[SessionMatch])
 _PLAYED_WITH = TypeAdapter(list[PlayedWith])

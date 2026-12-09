@@ -178,28 +178,24 @@ async def test_local_api_accept_invite_is_a_post_with_the_query(session: FakeSes
 async def test_local_api_parses_wire_names_into_attributes(session: FakeSession) -> None:
     session.add(
         json={
-            "friend_id": 5,
-            "match": {
-                "id": 9,
-                "game_mode": 23,
-                "lobby_type": 0,
-                "start_time": "2026-12-09T10:00:00Z",
-                "duration": 1800,
-                "outcome": 2,
-                "radiant_score": 30,
-                "dire_score": 10,
-                "players": [{"id": 5, "hero_id": 1, "kills": 3, "deaths": 1, "assists": 7}],
-            },
+            "id": 9,
+            "game_mode": 23,
+            "lobby_type": 0,
+            "start_time": "2026-12-09T10:00:00Z",
+            "duration": 1800,
+            "outcome": 2,
+            "radiant_score": 30,
+            "dire_score": 10,
+            "players": [{"id": 5, "hero_id": 1, "kills": 3, "deaths": 1, "assists": 7}],
         }
     )
     client = local.LocalAPI(session, "api-key")  # ty: ignore[invalid-argument-type]
-    last_game = await client.get_last_game("42")
-    match = last_game.match
+    match = await client.get_minimal_match(9)
     assert match.category == local.Category.Turbo
     assert match.end_dt == dt.datetime(2026, 12, 9, 10, 30, tzinfo=dt.UTC)
     assert match.players[0].hero.name == "AntiMage"
     _, url, _ = session.calls[0]
-    assert url.endswith("/streamer/42/last_game")
+    assert url.endswith("/minimal/9")
 
 
 def test_local_models_serialize_to_wire_names() -> None:
