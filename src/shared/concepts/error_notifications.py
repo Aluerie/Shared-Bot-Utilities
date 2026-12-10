@@ -25,9 +25,6 @@ if TYPE_CHECKING:
 
 __all__ = ("ErrorNotificationManager",)
 
-# Fixed name instead of the module path: `DiscordWebhookLogs` gives these records their own avatar.
-log = logger.patch(lambda record: record.update(name="error_notification_manager"))
-
 
 class ErrorNotificationManager:
     """Error Notification Manager.
@@ -119,7 +116,7 @@ class ErrorNotificationManager:
             This should showcase some information that can't be gotten from the error object directly, i.e.
             discord author information, guild where the error happened, some snowflakes, etc.
         """
-        log.opt(exception=error).error("⛔ Registering {}", error.__class__.__name__)
+        logger.opt(exception=error).error("⛔ Registering {}", error.__class__.__name__)
 
         traceback_string = self._shorten_re.sub(
             repl=lambda mo: self._shortenings[mo.group()],
@@ -129,14 +126,14 @@ class ErrorNotificationManager:
         async with self._lock:
             if self._most_recent and (elapsed := clock.utcnow() - self._most_recent) < self.cooldown:
                 remaining = (self.cooldown - elapsed).total_seconds()
-                log.debug("Waiting {:.2f} seconds to send the error.", remaining)
+                logger.debug("Waiting {:.2f} seconds to send the error.", remaining)
                 await asyncio.sleep(remaining)
 
             self._most_recent = clock.utcnow()
             try:
                 await self._send_notification(traceback_string, embed)
             except Exception:
-                log.exception("Failed to send error notification")
+                logger.exception("Failed to send error notification")
 
     async def _send_notification(self, traceback_string: str, embed: discord.Embed) -> None:
         """Send an error notification to the webhook.
