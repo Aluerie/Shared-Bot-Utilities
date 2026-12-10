@@ -275,6 +275,34 @@ async def test_stv_invoke_errors(
         await make_stv_client(session).invoke("query Q { a }", {})
 
 
+def stv_editor(state: str, name: str, *connections: tuple[str, str]) -> dict[str, object]:
+    """An entry of ``userByConnection.editors``, shaped like 7TV's: ``connections`` are (platform, ID) pairs."""
+    return {
+        "state": state,
+        "editor": {
+            "mainConnection": {"platformDisplayName": name},
+            "connections": [{"platform": platform, "platformId": id_} for platform, id_ in connections],
+        },
+    }
+
+
+async def test_stv_fetch_editors_keeps_accepted_ones_with_all_their_twitch_accounts(session: FakeSession) -> None:
+    editors = [
+        stv_editor("ACCEPTED", "PotatBotat", ("TWITCH", "1"), ("TWITCH", "2"), ("KICK", "3")),
+        stv_editor("PENDING", "NotYet", ("TWITCH", "4")),
+        {"state": "ACCEPTED", "editor": None},  # a deleted 7TV account
+    ]
+    session.add(json={"data": {"users": {"userByConnection": {"editors": editors}}}})
+    result = await make_stv_client(session).create_partial_user("42").fetch_editors()
+    assert result == [stv.Editor(name="PotatBotat", twitch_ids=["1", "2"])]
+
+
+async def test_stv_fetch_editors_of_a_user_not_on_7tv(session: FakeSession) -> None:
+    session.add(json={"data": {"users": {"userByConnection": None}}})
+    with pytest.raises(stv.UnsatisfyingResultError, match="isn't linked to 7TV"):
+        await make_stv_client(session).create_partial_user("42").fetch_editors()
+
+
 async def test_stv_owned_session_is_created_lazily_and_closed() -> None:
     client = stv.StvClient(bot_7tv_user_id="bot")  # outside of any request, no session yet
     assert client._session is None

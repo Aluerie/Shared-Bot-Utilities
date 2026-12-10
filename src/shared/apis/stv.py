@@ -68,6 +68,7 @@ if TYPE_CHECKING:
 
 __all__ = (
     "ConflictingEmoteNameError",
+    "Editor",
     "Emote",
     "EmoteNotFoundError",
     "EmoteSetEmote",
@@ -672,20 +673,27 @@ mutation UpdateEditorState($userId: Id!, $editorId: Id!, $state: UserEditorUpdat
 
         return res["userEditors"]["editor"]["updateState"]["state"]
 
-    async def get_stv_mods(self) -> list[dict[str, str]]:
-        """Get 7TV editors."""
+    async def fetch_editors(self) -> list[Editor]:
+        """Get the user's 7TV editors: those who accepted the editor invite, with all their Twitch accounts.
+
+        Raises
+        ------
+        UnsatisfyingResultError
+            The user's Twitch account isn't linked to 7TV.
+        """
         query = """
-query Get7TVMods($platformId: String!) {
+query Editors($platformId: String!) {
   users {
     userByConnection(platform: TWITCH, platformId: $platformId) {
       editors {
-        editorId
         state
         editor {
           mainConnection {
+            platformDisplayName
+          }
+          connections {
             platform
             platformId
-            platformDisplayName
           }
         }
       }
@@ -693,9 +701,24 @@ query Get7TVMods($platformId: String!) {
   }
 }
         """
-        variables = {"platformId": self.twitch_id}
-        res = await self._client.invoke(query, variables)
-        return [editor["editor"]["mainConnection"] for editor in res["users"]["userByConnection"]["editors"]]
+        res = await self._client.invoke(query, {"platformId": self.twitch_id})
+        user = res["users"]["userByConnection"]
+        if user is None:
+            msg = "This Twitch account isn't linked to 7TV"
+            raise UnsatisfyingResultError(msg)
+        return [
+            Editor(
+                name=(editor["editor"]["mainConnection"] or {}).get("platformDisplayName") or "unknown_user",
+                twitch_ids=[
+                    connection["platformId"]
+                    for connection in editor["editor"]["connections"]
+                    if connection["platform"] == "TWITCH"
+                ],
+            )
+            for editor in user["editors"]
+            # a pending invite isn't an editor yet; `editor` is null for deleted 7TV accounts
+            if editor["state"] == "ACCEPTED" and editor["editor"] is not None
+        ]
 
 
 class EditorCheck:
@@ -706,6 +729,15 @@ class EditorCheck:
     @property
     def is_enough_permissions(self) -> bool:
         return bool(((self.permissions or {}).get("emoteSet") or {}).get("manage", False))
+
+
+class Editor(NamedTuple):
+    """A 7TV editor of a user, who accepted the editor invite."""
+
+    name: str
+    """Display name of their main 7TV connection."""
+    twitch_ids: list[str]
+    """All their Twitch accounts linked to 7TV: they may chat from any of them."""
 
 
 class UserInfo(NamedTuple):
