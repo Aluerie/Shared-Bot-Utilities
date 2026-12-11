@@ -37,11 +37,13 @@ class BotBase:
         dev_ping: str,
         error_webhook_url: str,
         spam_webhook_url: str,
+        notification_webhook_url: str | None = None,
     ) -> None:
         self.test = test
         self.session: aiohttp.ClientSession = session
         self.dev_ping: str = dev_ping
         self._spam_webhook_url: str = spam_webhook_url
+        self._notification_webhook_url: str = notification_webhook_url or spam_webhook_url
 
         self.error_notification_manager = ErrorNotificationManager(self, error_webhook_url)
 
@@ -51,33 +53,34 @@ class BotBase:
 
     @discord.utils.cached_property
     def spam_webhook(self) -> discord.Webhook:
-        """Webhook in hideout server which devoted to the bot.
-
-        Used for
-        * error notifications
-        * developer notifications
-        * miscellaneous messages
-        * etc
-        """
+        """Webhook to the bot's spam channel: low-value output, and everything a test bot sends to webhooks."""
         return self.webhook_from_url(self._spam_webhook_url)
 
+    @discord.utils.cached_property
+    def notification_webhook(self) -> discord.Webhook:
+        """Webhook to the notifications channel, for `notify_developers`; the spam webhook for a test bot.
+
+        Falls back to the spam webhook when the bot was given no notification webhook URL.
+        """
+        return self.webhook_from_url(self._spam_webhook_url if self.test else self._notification_webhook_url)
+
     def webhook_from_url_or_test(self, url: str) -> discord.Webhook:
-        """webhook_from_url_or_test."""
+        """Webhook from ``url``, or the spam webhook for a test bot, so it doesn't post to the real channels."""
         url = url if not self.test else self._spam_webhook_url
         return self.webhook_from_url(url)
 
     async def notify_developers(self, content: str = "", **send_kwargs: Any) -> None:
-        """Notify developers.
+        """Send a message with the developer ping to the notifications channel.
 
         Parameters
         ----------
         content: str
-            Content to send together with the error-role ping.
+            Content to send together with the developer ping.
         send_kwargs: Any
             Kwargs for `webhook.send` method. Look for supported argument in `discord.Webhook.send` method.
         """
         content = f"{self.dev_ping}\n{content}"
-        await self.spam_webhook.send(content, **send_kwargs)
+        await self.notification_webhook.send(content, **send_kwargs)
 
     def get_extensions(
         self,

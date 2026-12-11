@@ -34,6 +34,8 @@ class ErrorNotificationManager:
     silently ignored the errors. This class in combination with error handlers (e.g. command error/event error/
     task error) make sure everything is both logged to the console and sent to the developers.
 
+    A test bot only logs the exceptions: its console is right in front of the developer.
+
     This class handles cooldowns with a simple lock, so we don't have to worry about rate limiting our webhook
     (as long as we don't use it elsewhere).
 
@@ -61,6 +63,7 @@ class ErrorNotificationManager:
         "cooldown",
         "dev_ping",
         "error_webhook",
+        "test",
     )
 
     def __init__(
@@ -84,6 +87,7 @@ class ErrorNotificationManager:
         """
         self.error_webhook: discord.Webhook = bot_base.webhook_from_url(webhook_url)
         self.dev_ping: str = bot_base.dev_ping
+        self.test: bool = bot_base.test
         self.cooldown: dt.timedelta = cooldown
 
         self._lock: asyncio.Lock = asyncio.Lock()
@@ -117,6 +121,9 @@ class ErrorNotificationManager:
             discord author information, guild where the error happened, some snowflakes, etc.
         """
         logger.opt(exception=error).error("⛔ Registering {}", error.__class__.__name__)
+        if self.test:
+            # a test bot runs in front of me, with the traceback in the console: no need for the errors channel
+            return
 
         traceback_string = self._shorten_re.sub(
             repl=lambda mo: self._shortenings[mo.group()],
