@@ -70,17 +70,18 @@ class BotBase:
         return self.webhook_from_url(url)
 
     async def notify_developers(self, content: str = "", **send_kwargs: Any) -> None:
-        """Send a message with the developer ping to the notifications channel.
+        """Send a message to the notifications channel.
+
+        No developer ping: that channel notifies on every message anyway. Only errors ping.
 
         Parameters
         ----------
         content: str
-            Content to send together with the developer ping.
+            Content of the message; may be empty when ``send_kwargs`` has an embed.
         send_kwargs: Any
             Kwargs for `webhook.send` method. Look for supported argument in `discord.Webhook.send` method.
         """
-        content = f"{self.dev_ping}\n{content}"
-        await self.notification_webhook.send(content, **send_kwargs)
+        await self.notification_webhook.send(content or discord.utils.MISSING, **send_kwargs)
 
     def get_extensions(
         self,
