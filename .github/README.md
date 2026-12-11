@@ -14,7 +14,7 @@ At some point I realized that the `utils` folders in [@Aluerie/AluBot](<https://
 | Module | What it does |
 | --- | --- |
 | `errors` | The exception hierarchy and the `Policy` that tells error handlers whether to respond to the user and/or notify developers. |
-| `concepts` | Building blocks for the bots: `BotBase`, the error notification manager, a `tasks.loop` subclass with error notifications, logging setup, the database pool (`concepts.db.Pool`, asyncpg's with the typed `fetch_as` & co. methods), and `migrations`: numbered SQL files in a bot's `migrations/` folder, applied once each, in order, when the bot starts. |
+| `concepts` | Building blocks for the bots: `BotBase`, the error notification manager, `LogNotifier` (warnings and logged errors to the notifications channel), a `tasks.loop` subclass with error notifications, logging setup, the database pool (`concepts.db.Pool`, asyncpg's with the typed `fetch_as` & co. methods), and `migrations`: numbered SQL files in a bot's `migrations/` folder, applied once each, in order, when the bot starts. |
 | `apis` | Small async clients: Steam Web API, dota2.com datafeed, OpenDota, Stratz, 7TV, and the local API of my Dota2Bot. |
 | `typings` | `TypedDict` schemas of those APIs' responses. |
 | `models` | Typed data validated at runtime with pydantic: `@db_row` and `@api_model` dataclasses, and `parse_json` for API responses. The pool's `fetch_as`/`fetchrow_as`/`fetchcol_as`/`fetchval_as` methods read query results into them (or into plain types). |
