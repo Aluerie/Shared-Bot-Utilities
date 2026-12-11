@@ -97,7 +97,7 @@ def test_real_time_stats_with_a_single_team() -> None:
     # e.g. event games: one team of 4 players
     stats = steam_web.RealTimeStats(real_time_stats([real_time_stats_team(2, [1, 2, 3, 4], net_worth=100, score=1)]))
     assert [player.id for player in stats.players] == [1, 2, 3, 4]
-    assert (stats.radiant_nw, stats.radiant_score, stats.dire_nw, stats.dire_score) == (100, 1, 0, 0)
+    assert (stats.radiant_nw, stats.radiant_score, stats.dire_nw, stats.dire_score) == (100, 1, None, None)
 
 
 # --- DOTA2COM ---------------------------------------------------------------------------------------------------------

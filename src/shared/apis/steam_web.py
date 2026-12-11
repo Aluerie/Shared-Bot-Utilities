@@ -88,14 +88,14 @@ class RealTimeStats:
         When the match started, as a timezone-aware UTC datetime.
     players: list[RealTimeStatsPlayer]
         All players in the match, Radiant first, then Dire.
-    radiant_nw: int
-        Radiant's total net worth in gold, 0 if the match has no Radiant team.
-    radiant_score: int
-        Radiant's kill score, 0 if the match has no Radiant team.
-    dire_nw: int
-        Dire's total net worth in gold, 0 if the match has no Dire team.
-    dire_score: int
-        Dire's kill score, 0 if the match has no Dire team.
+    radiant_nw: int | None
+        Radiant's total net worth in gold, ``None`` if the match has no Radiant team.
+    radiant_score: int | None
+        Radiant's kill score, ``None`` if the match has no Radiant team.
+    dire_nw: int | None
+        Dire's total net worth in gold, ``None`` if the match has no Dire team.
+    dire_score: int | None
+        Dire's kill score, ``None`` if the match has no Dire team.
 
     Notes
     -----
@@ -114,10 +114,10 @@ class RealTimeStats:
         ]
         by_number = {team["team_number"]: team for team in teams}
         radiant, dire = by_number.get(2), by_number.get(3)
-        self.radiant_nw: int = radiant["net_worth"] if radiant else 0
-        self.radiant_score: int = radiant["score"] if radiant else 0
-        self.dire_nw: int = dire["net_worth"] if dire else 0
-        self.dire_score: int = dire["score"] if dire else 0
+        self.radiant_nw: int | None = radiant["net_worth"] if radiant else None
+        self.radiant_score: int | None = radiant["score"] if radiant else None
+        self.dire_nw: int | None = dire["net_worth"] if dire else None
+        self.dire_score: int | None = dire["score"] if dire else None
 
 
 class SteamWebAPIClient:
