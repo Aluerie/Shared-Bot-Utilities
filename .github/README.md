@@ -21,7 +21,7 @@ The table below is the map; the links go to the source.
 | [`concepts.base_bot`](../src/shared/concepts/base_bot.py) | `BotBase`, the common base of the bots' bot classes. |
 | [`concepts.db`](../src/shared/concepts/db.py) | The database pool: asyncpg's, with the typed `fetch_as`/`fetchrow_as`/`fetchcol_as`/`fetchval_as` methods. |
 | [`concepts.migrations`](../src/shared/concepts/migrations.py) | Numbered SQL files in a bot's `migrations/` folder, applied once each, in order, when the bot starts. |
-| [`concepts.error_notifications`](../src/shared/concepts/error_notifications.py) | `ErrorNotificationManager`: error reports to the developers' Discord channel. |
+| [`concepts.error_notifications`](../src/shared/concepts/error_notifications.py) | `ErrorNotificationManager`: sends exceptions to a Discord webhook with a role ping, so developers hear about them right away. |
 | [`concepts.log_notifications`](../src/shared/concepts/log_notifications.py) | `LogNotifier`: warnings and logged errors to the notifications channel. |
 | [`concepts.logs`](../src/shared/concepts/logs.py) | Logging setup: loguru for our code, with the libraries' standard `logging` routed into it. |
 | [`concepts.tasks`](../src/shared/concepts/tasks.py) | A `tasks.loop` subclass that reports its errors. |
