@@ -58,6 +58,48 @@ async def test_steam_web_real_time_stats_needs_server_id(session: FakeSession) -
         await client.get_real_time_stats(None)
 
 
+def real_time_stats_player(account_id: int, team: int) -> dict[str, Any]:
+    return {
+        "accountid": account_id,
+        "name": "",
+        "team": team,
+        "heroid": 1,
+        "level": 1,
+        "kill_count": 0,
+        "death_count": 0,
+        "assists_count": 0,
+        "denies_count": 0,
+        "lh_count": 0,
+        "gold": 0,
+        "net_worth": 0,
+    }
+
+
+def real_time_stats(teams: list[dict[str, Any]]) -> Any:
+    match = {"match_id": "7", "lobby_type": 7, "game_mode": 22, "start_timestamp": 0}
+    return {"match": match, "teams": teams}
+
+
+def real_time_stats_team(number: int, account_ids: list[int], net_worth: int, score: int) -> dict[str, Any]:
+    players = [real_time_stats_player(account_id, number) for account_id in account_ids]
+    return {"team_number": number, "net_worth": net_worth, "score": score, "players": players}
+
+
+def test_real_time_stats_puts_radiant_first() -> None:
+    dire = real_time_stats_team(3, [3, 4], net_worth=200, score=2)
+    radiant = real_time_stats_team(2, [1, 2], net_worth=100, score=1)
+    stats = steam_web.RealTimeStats(real_time_stats([dire, radiant]))
+    assert [player.id for player in stats.players] == [1, 2, 3, 4]
+    assert (stats.radiant_nw, stats.radiant_score, stats.dire_nw, stats.dire_score) == (100, 1, 200, 2)
+
+
+def test_real_time_stats_with_a_single_team() -> None:
+    # e.g. event games: one team of 4 players
+    stats = steam_web.RealTimeStats(real_time_stats([real_time_stats_team(2, [1, 2, 3, 4], net_worth=100, score=1)]))
+    assert [player.id for player in stats.players] == [1, 2, 3, 4]
+    assert (stats.radiant_nw, stats.radiant_score, stats.dire_nw, stats.dire_score) == (100, 1, 0, 0)
+
+
 # --- DOTA2COM ---------------------------------------------------------------------------------------------------------
 
 

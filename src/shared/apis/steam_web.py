@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import itertools
+import operator
 from typing import TYPE_CHECKING, Any
 
 import aiohttp
@@ -88,13 +89,17 @@ class RealTimeStats:
     players: list[RealTimeStatsPlayer]
         All players in the match, Radiant first, then Dire.
     radiant_nw: int
-        Radiant's total net worth in gold.
+        Radiant's total net worth in gold, 0 if the match has no Radiant team.
     radiant_score: int
-        Radiant's kill score.
+        Radiant's kill score, 0 if the match has no Radiant team.
     dire_nw: int
-        Dire's total net worth in gold.
+        Dire's total net worth in gold, 0 if the match has no Dire team.
     dire_score: int
-        Dire's kill score.
+        Dire's kill score, 0 if the match has no Dire team.
+
+    Notes
+    -----
+    Not every match has both teams: e.g. event games can have a single team of 4 players.
     """
 
     def __init__(self, data: schemas.RealTimeStats) -> None:
@@ -102,13 +107,17 @@ class RealTimeStats:
         self.lobby_type: LobbyType = LobbyType.try_value(data["match"]["lobby_type"])
         self.game_mode: GameMode = GameMode.try_value(data["match"]["game_mode"])
         self.started_at: dt.datetime = dt.datetime.fromtimestamp(data["match"]["start_timestamp"], tz=dt.UTC)
+        # Radiant is team number 2, Dire is 3
+        teams = sorted(data["teams"], key=operator.itemgetter("team_number"))
         self.players: list[RealTimeStatsPlayer] = [
-            RealTimeStatsPlayer(p) for p in itertools.chain(data["teams"][0]["players"], data["teams"][1]["players"])
+            RealTimeStatsPlayer(p) for p in itertools.chain.from_iterable(team["players"] for team in teams)
         ]
-        self.radiant_nw: int = data["teams"][0]["net_worth"]
-        self.radiant_score: int = data["teams"][0]["score"]
-        self.dire_nw: int = data["teams"][1]["net_worth"]
-        self.dire_score: int = data["teams"][1]["score"]
+        by_number = {team["team_number"]: team for team in teams}
+        radiant, dire = by_number.get(2), by_number.get(3)
+        self.radiant_nw: int = radiant["net_worth"] if radiant else 0
+        self.radiant_score: int = radiant["score"] if radiant else 0
+        self.dire_nw: int = dire["net_worth"] if dire else 0
+        self.dire_score: int = dire["score"] if dire else 0
 
 
 class SteamWebAPIClient:
