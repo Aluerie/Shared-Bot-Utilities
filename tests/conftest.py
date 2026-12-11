@@ -18,9 +18,18 @@ if TYPE_CHECKING:
 class FakeResponse:
     """Just enough of ``aiohttp.ClientResponse`` for the API clients in ``shared.apis``."""
 
-    def __init__(self, url: str, *, status: int = 200, json: Any = None, text: str | None = None) -> None:
+    def __init__(
+        self,
+        url: str,
+        *,
+        status: int = 200,
+        json: Any = None,
+        text: str | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> None:
         self.url: URL = URL(url)
         self.status: int = status
+        self.headers: dict[str, str] = headers or {}
         self.ok: bool = 200 <= status < 300
         self._text: str = text if text is not None else orjson.dumps(json).decode()
 
@@ -49,8 +58,10 @@ class FakeSession:
         self._responses: list[dict[str, Any]] = []
         self.closed: bool = False
 
-    def add(self, *, status: int = 200, json: Any = None, text: str | None = None) -> Self:
-        self._responses.append({"status": status, "json": json, "text": text})
+    def add(
+        self, *, status: int = 200, json: Any = None, text: str | None = None, headers: dict[str, str] | None = None
+    ) -> Self:
+        self._responses.append({"status": status, "json": json, "text": text, "headers": headers})
         return self
 
     def request(self, method: str, url: str, **kwargs: Any) -> FakeResponse:
