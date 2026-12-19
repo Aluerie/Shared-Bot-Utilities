@@ -1,9 +1,10 @@
 # Copyright (C) 2020-present, Irene Adler 💜 (@Aluerie).
 # Licensed under MPL-2.0, see the LICENSE file for details.
-"""Tests for ``LogNotifier``: which log records reach the notifications channel, and how."""
+"""Tests for ``LogNotifier``: which log records reach the errors channel, and how."""
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
@@ -16,13 +17,14 @@ if TYPE_CHECKING:
 
 
 class FakeBot:
-    """Records what ``notify_developers`` would send."""
+    """Records what the error manager's webhook would send."""
 
     def __init__(self, *, test: bool = False) -> None:
         self.test = test
         self.sent: list[str] = []
+        self.error_notification_manager = SimpleNamespace(error_webhook=self)
 
-    async def notify_developers(self, content: str = "", **_: Any) -> None:
+    async def send(self, content: str = "", **_: Any) -> None:
         self.sent.append(content)
 
 
@@ -62,7 +64,7 @@ async def test_repeats_are_counted(notifier: tuple[LogNotifier, FakeBot]) -> Non
 
 
 async def test_error_manager_records_are_skipped(notifier: tuple[LogNotifier, FakeBot]) -> None:
-    """The error manager's errors already go to the errors channel."""
+    """The error manager already sends its errors, with their tracebacks."""
     log_notifier, bot = notifier
     logger.patch(lambda record: record.update(name="shared.concepts.error_notifications")).error("⛔ Registering")
     await log_notifier.stop()

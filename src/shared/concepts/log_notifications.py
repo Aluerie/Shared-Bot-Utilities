@@ -1,6 +1,6 @@
 # Copyright (C) 2020-present, Irene Adler 💜 (@Aluerie).
 # Licensed under MPL-2.0, see the LICENSE file for details.
-"""Send the bot's warnings and logged errors to the notifications channel."""
+"""Send the bot's warnings and logged errors to the errors channel."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ MAX_MESSAGE_LENGTH: Final = 2000
 """Discord's limit for a message's content."""
 
 SKIPPED_MODULES: Final = ("shared.concepts.error_notifications", "error_notification_manager", __name__)
-"""Loggers whose records aren't sent: the error manager's errors already go to the errors channel, and this
+"""Loggers whose records aren't sent: the error manager already sends its errors with their tracebacks, and this
 module's own failures to send would only fail again."""
 
 SKIPPED_MESSAGES: Final = (
@@ -37,7 +37,9 @@ SKIPPED_MESSAGES: Final = (
 
 
 class LogNotifier:
-    """Send WARNING and higher log records to the notifications channel, via ``BotBase.notify_developers``.
+    """Send WARNING and higher log records to the errors channel, via the error manager's webhook, without a ping.
+
+    Not to the notifications channel: that one is for news the developer needs right away, not for logs.
 
     Warnings are what nobody would notice otherwise: e.g. a streamer revoked the bot's access,
     or a token renewal failed. Errors only logged (caught by the code, not reported to the error manager) come along
@@ -130,6 +132,8 @@ class LogNotifier:
         """Send the waiting lines now."""
         for content in self.messages():
             try:
-                await self.bot_base.notify_developers(content, allowed_mentions=discord.AllowedMentions.none())
+                await self.bot_base.error_notification_manager.error_webhook.send(
+                    content, allowed_mentions=discord.AllowedMentions.none()
+                )
             except Exception:  # a failed send must not break the caller; it's in the journal
-                logger.exception("Failed to send log records to the notifications channel")
+                logger.exception("Failed to send log records to the errors channel")
