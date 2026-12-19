@@ -1,6 +1,6 @@
 # Copyright (C) 2020-present, Irene Adler 💜 (@Aluerie).
 # Licensed under MPL-2.0, see the LICENSE file for details.
-"""Local API.
+"""Dota2Bot's API.
 
 In the past, I was running Dota 2 Client from steamIO in the same process as my twitch/discord bots.
 Back then steamIO couldn't reconnect to Steam, so every Steam outage (even Tuesday Maintenance) took
@@ -12,7 +12,7 @@ So currently, Dota2Bot hosts its API at localhost:8000.
 It is the only way into Dota2Bot's data: the other bots don't read its database tables.
 
 The Pydantic models below are the contract of the API. Dota2Bot builds its responses from them
-(FastAPI validates and serializes them) and :class:`LocalAPI` parses the responses back into them.
+(FastAPI validates and serializes them) and :class:`Dota2BotAPI` parses the responses back into them.
 
 JSON field names stay as they are on the wire (``hero_id``, ``start_time``) while the attributes are
 nicer to use (``hero``, ``start_dt``): see ``validation_alias`` and ``serialization_alias`` of such fields.
@@ -35,12 +35,12 @@ from shared import errors
 __all__ = (
     "PLAYER_COLORS",
     "Category",
+    "Dota2BotAPI",
     "Friend",
     "FriendLiveMatch",
     "FriendLiveMatchPlayer",
     "LinkRequest",
     "LinkStatus",
-    "LocalAPI",
     "MatchState",
     "MinimalMatch",
     "MinimalMatchPlayer",
@@ -306,8 +306,8 @@ class PlayedWith(BaseModel):
 # --- CLIENT -----------------------------------------------------------------------------------------------------------
 
 
-class LocalAPI:
-    """Client for the local API provided by my Dota2Bot."""
+class Dota2BotAPI:
+    """Client for the API of my Dota2Bot."""
 
     BASE_URL: Final = "http://127.0.0.1:8000"
 

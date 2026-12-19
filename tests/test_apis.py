@@ -13,7 +13,7 @@ import pytest
 from steam.ext.dota2 import GameMode, Hero, LobbyType
 
 from shared import errors
-from shared.apis import dota2com, local, steam_web, stv
+from shared.apis import dota2bot, dota2com, steam_web, stv
 
 if TYPE_CHECKING:
     from .conftest import FakeSession
@@ -252,12 +252,12 @@ async def test_dota2com_invoke_errors(
         await client._invoke("datafeed/herolist")
 
 
-# --- LOCAL API --------------------------------------------------------------------------------------------------------
+# --- DOTA2BOT API -----------------------------------------------------------------------------------------------------
 
 
-async def test_local_api_parses_response(session: FakeSession) -> None:
+async def test_dota2bot_api_parses_response(session: FakeSession) -> None:
     session.add(json={"id": 7, "name": "Irene"})
-    client = local.LocalAPI(session, "api-key")  # ty: ignore[invalid-argument-type]
+    client = dota2bot.Dota2BotAPI(session, "api-key")  # ty: ignore[invalid-argument-type]
     user = await client.get_steam_user(7)
     assert (user.id, user.name) == (7, "Irene")
     _, url, kwargs = session.calls[0]
@@ -274,7 +274,7 @@ async def test_local_api_parses_response(session: FakeSession) -> None:
         (500, None, "internal error"),
     ],
 )
-async def test_local_api_errors_respond_to_user(
+async def test_dota2bot_api_errors_respond_to_user(
     session: FakeSession,
     status: int,
     response: dict[str, object] | None,
@@ -284,16 +284,16 @@ async def test_local_api_errors_respond_to_user(
         session.add(status=status, text="Internal Server Error")
     else:
         session.add(status=status, json=response)
-    client = local.LocalAPI(session, "api-key")  # ty: ignore[invalid-argument-type]
+    client = dota2bot.Dota2BotAPI(session, "api-key")  # ty: ignore[invalid-argument-type]
     with pytest.raises(errors.RespondWithError, match=message_part):
         await client.get_friend(1)
 
 
-async def test_local_api_accept_invite_is_a_post_with_the_query(session: FakeSession) -> None:
+async def test_dota2bot_api_accept_invite_is_a_post_with_the_query(session: FakeSession) -> None:
     session.add(json={"id": 1, "name": "Streamer", "status": "accepted"})
-    client = local.LocalAPI(session, "api-key")  # ty: ignore[invalid-argument-type]
+    client = dota2bot.Dota2BotAPI(session, "api-key")  # ty: ignore[invalid-argument-type]
     user = await client.post_accept_invite(friend_id=1, twitch_id="42")
-    assert (user.id, user.name, user.status) == (1, "Streamer", local.LinkStatus.Accepted)
+    assert (user.id, user.name, user.status) == (1, "Streamer", dota2bot.LinkStatus.Accepted)
     method, url, kwargs = session.calls[0]
     assert method == "POST"
     assert url.endswith("/accept_invite/")
@@ -301,14 +301,14 @@ async def test_local_api_accept_invite_is_a_post_with_the_query(session: FakeSes
     assert kwargs["headers"] == {"X-API-Key": "api-key"}
 
 
-async def test_local_api_accept_invite_without_a_status_is_waiting(session: FakeSession) -> None:
+async def test_dota2bot_api_accept_invite_without_a_status_is_waiting(session: FakeSession) -> None:
     session.add(json={"id": 1, "name": "Streamer"})
-    client = local.LocalAPI(session, "api-key")  # ty: ignore[invalid-argument-type]
+    client = dota2bot.Dota2BotAPI(session, "api-key")  # ty: ignore[invalid-argument-type]
     user = await client.post_accept_invite(friend_id=1, twitch_id="42")
-    assert user.status == local.LinkStatus.Waiting
+    assert user.status == dota2bot.LinkStatus.Waiting
 
 
-async def test_local_api_parses_wire_names_into_attributes(session: FakeSession) -> None:
+async def test_dota2bot_api_parses_wire_names_into_attributes(session: FakeSession) -> None:
     session.add(
         json={
             "id": 9,
@@ -322,9 +322,9 @@ async def test_local_api_parses_wire_names_into_attributes(session: FakeSession)
             "players": [{"id": 5, "hero_id": 1, "kills": 3, "deaths": 1, "assists": 7}],
         }
     )
-    client = local.LocalAPI(session, "api-key")  # ty: ignore[invalid-argument-type]
+    client = dota2bot.Dota2BotAPI(session, "api-key")  # ty: ignore[invalid-argument-type]
     match = await client.get_minimal_match(9)
-    assert match.category == local.Category.Turbo
+    assert match.category == dota2bot.Category.Turbo
     assert match.end_dt == dt.datetime(2026, 12, 9, 10, 30, tzinfo=dt.UTC)
     assert match.players[0].hero.name == "AntiMage"
     _, url, _ = session.calls[0]
@@ -332,7 +332,7 @@ async def test_local_api_parses_wire_names_into_attributes(session: FakeSession)
 
 
 def test_local_models_serialize_to_wire_names() -> None:
-    match = local.PreviousMatch(
+    match = dota2bot.PreviousMatch(
         id=1,
         game_mode=GameMode.AllPick,
         lobby_type=LobbyType.Ranked,
@@ -354,17 +354,17 @@ def test_local_models_serialize_to_wire_names() -> None:
     }
 
 
-async def test_local_api_session_matches_skips_missing_since(session: FakeSession) -> None:
+async def test_dota2bot_api_session_matches_skips_missing_since(session: FakeSession) -> None:
     session.add(json=[])
-    client = local.LocalAPI(session, "api-key")  # ty: ignore[invalid-argument-type]
+    client = dota2bot.Dota2BotAPI(session, "api-key")  # ty: ignore[invalid-argument-type]
     assert await client.get_session_matches("42") == []
     _, _, kwargs = session.calls[0]
     assert kwargs["params"] is None
 
 
-async def test_local_api_unexpected_shape_responds_to_user(session: FakeSession) -> None:
+async def test_dota2bot_api_unexpected_shape_responds_to_user(session: FakeSession) -> None:
     session.add(json={"id": "not a number"})
-    client = local.LocalAPI(session, "api-key")  # ty: ignore[invalid-argument-type]
+    client = dota2bot.Dota2BotAPI(session, "api-key")  # ty: ignore[invalid-argument-type]
     with pytest.raises(errors.RespondWithError, match="doesn't match"):
         await client.get_steam_user(1)
 

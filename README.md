@@ -42,7 +42,7 @@ The table below is the map; the links go to the source.
 
 | Module | What it does |
 | --- | --- |
-| [`apis`](src/shared/apis/) | Small async clients: Steam Web API, dota2.com datafeed, OpenDota, Stratz, 7TV, speedrun.com, and the local API of my Dota2Bot. |
+| [`apis`](src/shared/apis/) | Small async clients: Steam Web API, dota2.com datafeed, OpenDota, Stratz, 7TV, speedrun.com, and the API of my Dota2Bot. |
 | [`typings`](src/shared/typings/) | `TypedDict` schemas of those APIs' responses (being moved to `models` bit by bit). |
 | [`translate`](src/shared/translate.py) | Google Translate. |
 
