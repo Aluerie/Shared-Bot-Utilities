@@ -28,6 +28,8 @@ def fresh_state(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(runtime, "_ready", False)
     monkeypatch.setattr(runtime, "_freeze_thread", None)
+    monkeypatch.setattr(runtime, "_restart_reason", None)
+    monkeypatch.setattr(runtime, "_stop_main", None)
 
 
 def test_is_prod(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -137,3 +139,31 @@ async def test_other_cancellations_still_propagate() -> None:
         await task
     if sys.platform != "win32":
         asyncio.get_running_loop().remove_signal_handler(signal.SIGTERM)
+
+
+async def test_request_restart_shuts_down_cleanly_then_exits_with_the_restart_code() -> None:
+    cleaned_up = asyncio.Event()
+
+    async def main() -> None:
+        try:
+            await asyncio.sleep(0.01)
+            runtime.request_restart("the GC is gone")
+            runtime.request_restart("again")  # does nothing
+            await asyncio.sleep(60)
+        finally:
+            cleaned_up.set()
+
+    with pytest.raises(SystemExit) as exc_info:
+        await asyncio.wait_for(runtime.run_until_sigterm(main()), timeout=5)
+    if sys.platform != "win32":
+        asyncio.get_running_loop().remove_signal_handler(signal.SIGTERM)
+    assert exc_info.value.code == runtime.RESTART_EXIT_CODE
+    assert cleaned_up.is_set()
+    assert runtime._stop_main is None
+
+
+def test_request_restart_without_run_until_sigterm_exits_right_away(monkeypatch: pytest.MonkeyPatch) -> None:
+    exits: list[int] = []
+    monkeypatch.setattr(runtime.os, "_exit", exits.append)
+    runtime.request_restart("the GC is gone")
+    assert exits == [runtime.RESTART_EXIT_CODE]

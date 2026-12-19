@@ -7,6 +7,7 @@
 * `watchdog_loop` keeps proving the event loop isn't stuck: systemd's watchdog pings, the health file, and a thread
   that ends the process when the loop stops ticking, since Docker only restarts processes that exit.
 * `run_until_sigterm` turns SIGTERM (``systemctl stop``, ``docker stop``) into a clean shutdown.
+* `request_restart` shuts down the same way, then exits with a failure code, so the supervisor starts a fresh process.
 """
 
 from __future__ import annotations
@@ -25,10 +26,10 @@ from typing import TYPE_CHECKING
 from loguru import logger
 
 if TYPE_CHECKING:
-    from collections.abc import Coroutine
+    from collections.abc import Callable, Coroutine
     from typing import Any
 
-__all__ = ("is_prod", "notify_ready", "run_until_sigterm", "sd_notify", "watchdog_loop")
+__all__ = ("is_prod", "notify_ready", "request_restart", "run_until_sigterm", "sd_notify", "watchdog_loop")
 
 # How often the watchdog loop ticks, and how long without a tick counts as frozen. systemd's `WatchdogSec=120`
 # catches the same freeze on the VPS; this also works in Docker and dumps the stacks first.
@@ -36,10 +37,15 @@ TICK_SECONDS = 10.0
 FREEZE_SECONDS = 120.0
 # Exit code of a frozen process: EX_SOFTWARE, so it doesn't look like a clean stop.
 FROZEN_EXIT_CODE = 70
+# Exit code of a bot that asked to be restarted: EX_TEMPFAIL, a temporary failure that a fresh start should fix.
+RESTART_EXIT_CODE = 75
 
 _ready = False
 _last_tick = time.monotonic()
 _freeze_thread: threading.Thread | None = None
+_stop_main: Callable[[str], None] | None = None
+"""Cancels the main coroutine of `run_until_sigterm` while it runs, with a message to log."""
+_restart_reason: str | None = None
 
 
 def is_prod() -> bool:
@@ -122,23 +128,49 @@ async def watchdog_loop() -> None:
         await asyncio.sleep(TICK_SECONDS)
 
 
+def request_restart(reason: str) -> None:
+    """Shut the bot down cleanly, then exit with `RESTART_EXIT_CODE`, so systemd or Docker start it again.
+
+    For a state the bot can't get out of on its own, e.g. a Game Coordinator that never welcomes it back.
+    The exit code is a failure for systemd, so the crash alert fires with the log lines that explain it.
+    Calls after the first one do nothing. Without `run_until_sigterm` around the bot, the process exits right away.
+
+    Parameters
+    ----------
+    reason
+        Why the bot restarts, for the logs.
+    """
+    global _restart_reason  # ruff: ignore[global-statement]
+    if _restart_reason is not None:
+        return
+    _restart_reason = reason
+    if _stop_main is None:
+        logger.critical("Restarting: {}. Exiting right away, there's no clean shutdown to run.", reason)
+        os._exit(RESTART_EXIT_CODE)
+        return  # only reached when a test replaces `os._exit`
+    _stop_main(f"Restarting: {reason}. Shutting down.")
+
+
 async def run_until_sigterm(main: Coroutine[Any, Any, None]) -> None:
     """Run ``main`` until it finishes or the process gets SIGTERM, which cancels it so it can clean up.
 
     ``main`` should close what it opened when cancelled (``async with`` does), e.g. the Discord connection and the
     database pool. A SIGTERM ends this normally, so the exit code is 0 and systemd counts it as a clean stop.
+    `request_restart` cancels ``main`` the same way, but then raises ``SystemExit(RESTART_EXIT_CODE)``.
     On Windows (at home) there's no SIGTERM handler; Ctrl+C works as before.
     """
+    global _stop_main  # ruff: ignore[global-statement]
     task = asyncio.ensure_future(main)
     stopping = False
 
-    def stop() -> None:
+    def stop(message: str = "Got SIGTERM, shutting down.") -> None:
         nonlocal stopping
         if not stopping:
-            logger.info("Got SIGTERM, shutting down.")
+            logger.log("INFO" if _restart_reason is None else "WARNING", message)
         stopping = True
         task.cancel()
 
+    _stop_main = stop
     if sys.platform != "win32":
         asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, stop)
     try:
@@ -146,4 +178,10 @@ async def run_until_sigterm(main: Coroutine[Any, Any, None]) -> None:
     except asyncio.CancelledError:
         if not stopping:
             raise
+    finally:
+        _stop_main = None
+    if _restart_reason is not None:
+        logger.warning("Shut down, exiting with code {} to be started again.", RESTART_EXIT_CODE)
+        raise SystemExit(RESTART_EXIT_CODE)
+    if stopping:
         logger.info("Shut down cleanly.")
