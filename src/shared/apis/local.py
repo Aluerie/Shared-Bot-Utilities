@@ -276,7 +276,7 @@ class StreamerAccount(BaseModel):
 
 
 class SessionMatch(BaseModel):
-    """A streamer's match of the current gaming session, for the !wl command."""
+    """A streamer's match of the current gaming session, for the !wl and !today commands."""
 
     friend_id: int
     start_dt: dt.datetime = _start_dt_field()
@@ -285,6 +285,7 @@ class SessionMatch(BaseModel):
     outcome: int | None  # MatchOutcome, `None` while the outcome is not known yet
     player_slot: int
     abandon: bool | None
+    hero: HeroField = _hero_field()
 
     @property
     def category(self) -> Category:
