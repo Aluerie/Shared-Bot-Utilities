@@ -13,6 +13,11 @@ from pathlib import Path
 import pygit2
 from pygit2.enums import SortMode
 
+# In Docker the repository is a read-only mount of the host's checkout, and the folder around it belongs to root,
+# not to the user the bot runs as. libgit2 then refuses to open it ("not owned by current user", git's "dubious
+# ownership" check). The bots only ever open their own checkout, so the check guards nothing here.
+pygit2.settings.owner_validation = False
+
 __all__ = (
     "count_lines",
     "emojify",
