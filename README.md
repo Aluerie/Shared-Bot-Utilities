@@ -52,7 +52,7 @@ The table below is the map; the links go to the source.
 | --- | --- |
 | [`cache`](src/shared/cache.py) | `@cache` for async functions (LRU, timed or unlimited) and `ExpiringCache`. |
 | [`fmt`](src/shared/fmt.py) | Text formatting: codeblocks, plurals, ordinals, `human_join`, pretty-printed mappings for embeds. |
-| [`fuzzy`](src/shared/fuzzy.py) | Fuzzy string matching, based on RoboDanny's. |
+| [`fuzzy`](src/shared/fuzzy.py) | Regex subsequence search (`finder`), based on RoboDanny's; use rapidfuzz for similarity scores. |
 | [`gh`](src/shared/gh.py) | Git helpers: latest commits with gitmoji titles, line counting. |
 | [`globs`](src/shared/globs.py) | Global constants: user agent, Twitch emotes, logos, colours. |
 | [`ut`](src/shared/ut.py) | Leftovers: the `MISSING` sentinel, `measure_time`, `ni` (first item or `None`), `run` (uvloop on Linux). |
