@@ -37,13 +37,12 @@ class BotBase:
         dev_ping: str,
         error_webhook_url: str,
         spam_webhook_url: str,
-        notification_webhook_url: str | None = None,
     ) -> None:
         self.test = test
         self.session: aiohttp.ClientSession = session
         self.dev_ping: str = dev_ping
         self._spam_webhook_url: str = spam_webhook_url
-        self._notification_webhook_url: str = notification_webhook_url or spam_webhook_url
+        self._error_webhook_url: str = error_webhook_url
 
         self.error_notification_manager = ErrorNotificationManager(self, error_webhook_url)
 
@@ -57,12 +56,9 @@ class BotBase:
         return self.webhook_from_url(self._spam_webhook_url)
 
     @discord.utils.cached_property
-    def notification_webhook(self) -> discord.Webhook:
-        """Webhook to the notifications channel, for `notify_developers`; the spam webhook for a test bot.
-
-        Falls back to the spam webhook when the bot was given no notification webhook URL.
-        """
-        return self.webhook_from_url(self._spam_webhook_url if self.test else self._notification_webhook_url)
+    def developer_webhook(self) -> discord.Webhook:
+        """Webhook to the errors channel, for `notify_developers`; the spam webhook for a test bot."""
+        return self.webhook_from_url_or_test(self._error_webhook_url)
 
     def webhook_from_url_or_test(self, url: str) -> discord.Webhook:
         """Webhook from ``url``, or the spam webhook for a test bot, so it doesn't post to the real channels."""
@@ -70,9 +66,9 @@ class BotBase:
         return self.webhook_from_url(url)
 
     async def notify_developers(self, content: str = "", **send_kwargs: Any) -> None:
-        """Send a message to the notifications channel.
+        """Send a message to the errors channel, without a ping: only the error manager's tracebacks ping.
 
-        No developer ping: that channel notifies on every message anyway. Only errors ping.
+        Not to the notifications channel: that one is kept for news from other servers.
 
         Parameters
         ----------
@@ -81,7 +77,7 @@ class BotBase:
         send_kwargs: Any
             Kwargs for `webhook.send` method. Look for supported argument in `discord.Webhook.send` method.
         """
-        await self.notification_webhook.send(content or discord.utils.MISSING, **send_kwargs)
+        await self.developer_webhook.send(content or discord.utils.MISSING, **send_kwargs)
 
     def get_extensions(
         self,

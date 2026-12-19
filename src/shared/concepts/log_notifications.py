@@ -37,9 +37,7 @@ SKIPPED_MESSAGES: Final = (
 
 
 class LogNotifier:
-    """Send WARNING and higher log records to the errors channel, via the error manager's webhook, without a ping.
-
-    Not to the notifications channel: that one is for news the developer needs right away, not for logs.
+    """Send WARNING and higher log records to the errors channel, via ``BotBase.notify_developers``.
 
     Warnings are what nobody would notice otherwise: e.g. a streamer revoked the bot's access,
     or a token renewal failed. Errors only logged (caught by the code, not reported to the error manager) come along
@@ -132,8 +130,6 @@ class LogNotifier:
         """Send the waiting lines now."""
         for content in self.messages():
             try:
-                await self.bot_base.error_notification_manager.error_webhook.send(
-                    content, allowed_mentions=discord.AllowedMentions.none()
-                )
+                await self.bot_base.notify_developers(content, allowed_mentions=discord.AllowedMentions.none())
             except Exception:  # a failed send must not break the caller; it's in the journal
                 logger.exception("Failed to send log records to the errors channel")

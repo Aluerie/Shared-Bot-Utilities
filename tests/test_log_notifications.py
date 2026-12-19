@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
@@ -17,14 +16,13 @@ if TYPE_CHECKING:
 
 
 class FakeBot:
-    """Records what the error manager's webhook would send."""
+    """Records what ``notify_developers`` would send."""
 
     def __init__(self, *, test: bool = False) -> None:
         self.test = test
         self.sent: list[str] = []
-        self.error_notification_manager = SimpleNamespace(error_webhook=self)
 
-    async def send(self, content: str = "", **_: Any) -> None:
+    async def notify_developers(self, content: str = "", **_: Any) -> None:
         self.sent.append(content)
 
 
