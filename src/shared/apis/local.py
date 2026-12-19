@@ -38,6 +38,8 @@ __all__ = (
     "Friend",
     "FriendLiveMatch",
     "FriendLiveMatchPlayer",
+    "LinkRequest",
+    "LinkStatus",
     "LocalAPI",
     "MatchState",
     "MinimalMatch",
@@ -140,6 +142,26 @@ class SteamUser(BaseModel):
 
     id: int
     name: str
+
+
+class LinkStatus(Enum):
+    """How far linking a Steam account to a Twitch channel has got, right after the streamer asked for it."""
+
+    Waiting = "waiting"
+    """The bot waits for a friend request from the account."""
+    Accepted = "accepted"
+    """The account had already sent a friend request: the bot has accepted it, so they're linked."""
+    MessageMe = "message_me"
+    """The account is the bot's friend already: the bot waits for a Steam chat message from it instead."""
+    Linked = "linked"
+    """The account is the bot's friend and linked to this channel already: nothing to do."""
+
+
+class LinkRequest(SteamUser):
+    """The Steam account a streamer wants to link to their Twitch channel, and how far it has got."""
+
+    # the default is for a Dota2Bot that doesn't send it yet
+    status: LinkStatus = LinkStatus.Waiting
 
 
 class ProfileCard(BaseModel):
@@ -386,9 +408,15 @@ class LocalAPI:
 
     # --- Streamers ---
 
-    async def post_accept_invite(self, friend_id: int, twitch_id: str) -> SteamUser:
-        """Allow the Dota2Bot to accept a friend invite from the Steam user for the next few minutes."""
-        return await self._get(_STEAM_USER, "/accept_invite/", method="POST", friend_id=friend_id, twitch_id=twitch_id)
+    async def post_accept_invite(self, friend_id: int, twitch_id: str) -> LinkRequest:
+        """Ask Dota2Bot to link the Steam account to the Twitch channel.
+
+        The account owner proves it's theirs with a friend request to the bot, or with a Steam chat message if
+        they're friends already, within the next hour. See :class:`LinkStatus`.
+        """
+        return await self._get(
+            _LINK_REQUEST, "/accept_invite/", method="POST", friend_id=friend_id, twitch_id=twitch_id
+        )
 
     async def get_streamer(self, twitch_id: str) -> StreamerAccount:
         """Get the Steam account the streamer has been seen on last: the one the bots' commands are about."""
@@ -426,6 +454,7 @@ class LocalAPI:
 
 
 _FRIEND = TypeAdapter(Friend)
+_LINK_REQUEST = TypeAdapter(LinkRequest)
 _MINIMAL_MATCH = TypeAdapter(MinimalMatch)
 _PROFILE_CARD = TypeAdapter(ProfileCard)
 _PREVIOUS_MATCH = TypeAdapter(PreviousMatch)

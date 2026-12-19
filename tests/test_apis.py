@@ -206,15 +206,22 @@ async def test_local_api_errors_respond_to_user(
 
 
 async def test_local_api_accept_invite_is_a_post_with_the_query(session: FakeSession) -> None:
-    session.add(json={"id": 1, "name": "Streamer"})
+    session.add(json={"id": 1, "name": "Streamer", "status": "accepted"})
     client = local.LocalAPI(session, "api-key")  # ty: ignore[invalid-argument-type]
     user = await client.post_accept_invite(friend_id=1, twitch_id="42")
-    assert (user.id, user.name) == (1, "Streamer")
+    assert (user.id, user.name, user.status) == (1, "Streamer", local.LinkStatus.Accepted)
     method, url, kwargs = session.calls[0]
     assert method == "POST"
     assert url.endswith("/accept_invite/")
     assert kwargs["params"] == {"friend_id": 1, "twitch_id": "42"}
     assert kwargs["headers"] == {"X-API-Key": "api-key"}
+
+
+async def test_local_api_accept_invite_without_a_status_is_waiting(session: FakeSession) -> None:
+    session.add(json={"id": 1, "name": "Streamer"})
+    client = local.LocalAPI(session, "api-key")  # ty: ignore[invalid-argument-type]
+    user = await client.post_accept_invite(friend_id=1, twitch_id="42")
+    assert user.status == local.LinkStatus.Waiting
 
 
 async def test_local_api_parses_wire_names_into_attributes(session: FakeSession) -> None:
