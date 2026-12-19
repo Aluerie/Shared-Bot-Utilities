@@ -27,7 +27,7 @@ The table below is the map; the links go to the source.
 | [`concepts.tasks`](src/shared/concepts/tasks.py) | A `tasks.loop` subclass that reports its errors. |
 | [`errors`](src/shared/errors.py) | The exception hierarchy and the `Policy` that tells error handlers whether to respond to the user and/or notify developers. |
 | [`models`](src/shared/models.py) | Typed data validated at runtime with pydantic: `@db_row` and `@api_model` dataclasses, and `parse_json` for API responses. |
-| [`runtime`](src/shared/runtime.py) | Running under a supervisor (systemd now, Docker later): `is_prod` (`BOT_ENV=prod`) to tell prod from a run at home, `notify_ready` (systemd's `READY=1` and Docker's health file), `watchdog_loop` (systemd's watchdog, the health file, and a thread that ends a frozen process after dumping its stacks), and `run_until_sigterm` for a clean shutdown on `systemctl stop` / `docker stop`. |
+| [`runtime`](src/shared/runtime.py) | Running under a supervisor (systemd now, Docker later): `is_prod` (`BOT_ENV=prod`) to tell prod from dev, `notify_ready` (systemd's `READY=1` and Docker's health file), `watchdog_loop` (systemd's watchdog, the health file, and a thread that ends a frozen process after dumping its stacks), and `run_until_sigterm` for a clean shutdown on `systemctl stop` / `docker stop`. |
 | [`sqlcheck`](src/shared/sqlcheck.py) | For tests: finds the SQL string literals in a bot's source and prepares each one in a throwaway database built from the bot's migrations, so a wrong table or column fails CI instead of prod. |
 
 ### ⏰ Time

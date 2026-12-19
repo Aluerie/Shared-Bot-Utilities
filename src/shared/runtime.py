@@ -1,8 +1,8 @@
 # Copyright (C) 2020-present, Irene Adler 💜 (@Aluerie).
 # Licensed under MPL-2.0, see the LICENSE file for details.
-"""How a bot runs under a supervisor: systemd on the VPS now, Docker later, nothing at home.
+"""How a bot runs under a supervisor: systemd on the VPS now, Docker later, nothing in dev.
 
-* `is_prod` tells prod from a run at home, by the ``BOT_ENV=prod`` that the systemd unit (or compose) sets.
+* `is_prod` tells prod from dev, by the ``BOT_ENV=prod`` that the systemd unit (or compose) sets.
 * `notify_ready` reports that the bot is ready: ``READY=1`` to systemd, and the health file for Docker.
 * `watchdog_loop` keeps proving the event loop isn't stuck: systemd's watchdog pings, the health file, and a thread
   that ends the process when the loop stops ticking, since Docker only restarts processes that exit.
@@ -49,7 +49,7 @@ _restart_reason: str | None = None
 
 
 def is_prod() -> bool:
-    """Whether this is the bot running in prod on the VPS, rather than at home.
+    """Whether this is the bot running in prod on the VPS, rather than in dev.
 
     The systemd unit (and the compose file later) sets ``BOT_ENV=prod``; nothing else does.
     """
@@ -157,7 +157,7 @@ async def run_until_sigterm(main: Coroutine[Any, Any, None]) -> None:
     ``main`` should close what it opened when cancelled (``async with`` does), e.g. the Discord connection and the
     database pool. A SIGTERM ends this normally, so the exit code is 0 and systemd counts it as a clean stop.
     `request_restart` cancels ``main`` the same way, but then raises ``SystemExit(RESTART_EXIT_CODE)``.
-    On Windows (at home) there's no SIGTERM handler; Ctrl+C works as before.
+    On Windows (the dev machine) there's no SIGTERM handler; Ctrl+C works as before.
     """
     global _stop_main  # ruff: ignore[global-statement]
     task = asyncio.ensure_future(main)
