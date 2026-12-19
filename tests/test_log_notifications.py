@@ -1,6 +1,6 @@
 # Copyright (C) 2020-present, Irene Adler 💜 (@Aluerie).
 # Licensed under MPL-2.0, see the LICENSE file for details.
-"""Tests for ``LogNotifier``: which log records reach the errors channel, and how."""
+"""Tests for ``LogNotifier``: which log records reach #bots, and how."""
 
 from __future__ import annotations
 

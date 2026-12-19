@@ -1,6 +1,6 @@
 # Copyright (C) 2020-present, Irene Adler 💜 (@Aluerie).
 # Licensed under MPL-2.0, see the LICENSE file for details.
-"""Send the bot's warnings and logged errors to the errors channel."""
+"""Send the bot's warnings and logged errors to #bots."""
 
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ SKIPPED_MESSAGES: Final = (
 
 
 class LogNotifier:
-    """Send WARNING and higher log records to the errors channel, via ``BotBase.notify_developers``.
+    """Send WARNING and higher log records to #bots, via ``BotBase.notify_developers``.
 
     Warnings are what nobody would notice otherwise: e.g. a streamer revoked the bot's access,
     or a token renewal failed. Errors only logged (caught by the code, not reported to the error manager) come along
@@ -132,4 +132,4 @@ class LogNotifier:
             try:
                 await self.bot_base.notify_developers(content, allowed_mentions=discord.AllowedMentions.none())
             except Exception:  # a failed send must not break the caller; it's in the journal
-                logger.exception("Failed to send log records to the errors channel")
+                logger.exception("Failed to send log records to #bots")

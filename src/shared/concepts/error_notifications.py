@@ -122,7 +122,7 @@ class ErrorNotificationManager:
         """
         logger.opt(exception=error).error("⛔ Registering {}", error.__class__.__name__)
         if self.test:
-            # a test bot runs in front of me, with the traceback in the console: no need for the errors channel
+            # a test bot runs in front of me, with the traceback in the console: no need for #bots
             return
 
         traceback_string = self._shorten_re.sub(

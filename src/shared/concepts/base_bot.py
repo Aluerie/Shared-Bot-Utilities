@@ -57,7 +57,7 @@ class BotBase:
 
     @discord.utils.cached_property
     def developer_webhook(self) -> discord.Webhook:
-        """Webhook to the errors channel, for `notify_developers`; the spam webhook for a test bot."""
+        """Webhook to #bots (the error webhook), for `notify_developers`; the spam webhook for a test bot."""
         return self.webhook_from_url_or_test(self._error_webhook_url)
 
     def webhook_from_url_or_test(self, url: str) -> discord.Webhook:
@@ -66,9 +66,9 @@ class BotBase:
         return self.webhook_from_url(url)
 
     async def notify_developers(self, content: str = "", **send_kwargs: Any) -> None:
-        """Send a message to the errors channel, without a ping: only the error manager's tracebacks ping.
+        """Send a message to #bots, without a ping: only the error manager's tracebacks ping.
 
-        Not to the notifications channel: that one is kept for news from other servers.
+        Not to #news: that one is kept for news from other servers.
 
         Parameters
         ----------
