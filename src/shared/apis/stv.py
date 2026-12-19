@@ -34,7 +34,7 @@ import re
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, NotRequired, TypedDict, override
 
 import orjson
-from aiohttp import ClientSession
+from aiohttp import ClientSession, FormData
 from loguru import logger
 
 from shared import errors
@@ -90,6 +90,8 @@ __all__ = (
 
 
 STV_REQUEST_TIMEOUT = 20
+
+STV_REST_API_V4 = "https://api.7tv.app/v4"
 
 EMOTE_SET_EMOTES_CAPACITY_LIMIT = 1000
 
@@ -1021,3 +1023,75 @@ query GetUserInfo($userId: Id!) {
         variables = {"userId": stv_id}
         res = await self.invoke(query, variables)
         return res["users"]["user"]["mainConnection"]["platformDisplayName"]
+
+    async def upload_emote(
+        self,
+        name: str,
+        image: bytes,
+        *,
+        filename: str = "emote.png",
+        tags: list[str] | None = None,
+    ) -> PartialEmote:
+        """Upload a new emote, owned by the bot account.
+
+        7TV processes the image after the upload; until then the CDN has no files for the new emote.
+        It can still be added to emote sets right away.
+
+        Parameters
+        ----------
+        name
+            Default name of the new emote.
+        image
+            The image file: png, webp, gif, avif and so on, up to 7 MiB.
+        filename
+            The file name sent along with the image.
+        tags
+            Search tags of the emote.
+
+        Returns
+        -------
+        PartialEmote
+            The new emote.
+        """
+        form = FormData()
+        form.add_field(
+            "metadata",
+            orjson.dumps({"name": name, "tags": tags or [], "default_zero_width": False, "private": False}).decode(),
+            content_type="application/json",
+        )
+        form.add_field("file", image, filename=filename)
+
+        logger.debug("7TV REST - uploading emote {}", name)
+        try:
+            async with (
+                asyncio.timeout(STV_REQUEST_TIMEOUT),
+                self.session.post(
+                    url=f"{STV_REST_API_V4}/emotes",
+                    data=form,
+                    headers={"Authorization": f"Bearer {self._bearer_token}"}
+                    if self._bearer_token is not None
+                    else None,
+                ) as response,
+            ):
+                text = await response.text()
+                if response.ok:
+                    return PartialEmote(self, orjson.loads(text)["emote_id"])
+        except TimeoutError:
+            msg = "7TV is lagging, it didn't respond in time; try again later?"
+            raise ServiceError(msg) from None
+
+        logger.warning("7TV response to emote upload was not ok. Status: {} Text:\n{}", response.status, text)
+        try:
+            payload = orjson.loads(text)
+        except orjson.JSONDecodeError:
+            payload = {}
+        match response.status:
+            case 401:
+                raise UnauthorizedError(data={"rest_json": payload})
+            case 403:
+                raise LackingPrivilegesError(payload.get("error", "Not allowed to upload emotes"))
+            case 400:
+                raise UnsatisfyingResultError(payload.get("error", "7TV refused the emote"))
+            case _:
+                msg = "7TV is unavailable/lagging/down"
+                raise ServiceError(msg)

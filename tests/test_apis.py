@@ -8,6 +8,7 @@ import asyncio
 import datetime as dt
 from typing import TYPE_CHECKING, Any
 
+import orjson
 import pytest
 from steam.ext.dota2 import GameMode, Hero, LobbyType
 
@@ -405,6 +406,43 @@ async def test_stv_invoke_errors(
     session.add(status=status, json=payload)
     with pytest.raises(error_cls):
         await make_stv_client(session).invoke("query Q { a }", {})
+
+
+async def test_stv_upload_emote_returns_the_new_emote(session: FakeSession) -> None:
+    session.add(status=201, json={"emote_id": "new"})
+    emote = await make_stv_client(session).upload_emote("BexBogg", b"png", tags=["dota"])
+    assert emote.id == "new"
+    method, url, kwargs = session.calls[0]
+    assert (method, url) == ("POST", "https://api.7tv.app/v4/emotes")
+    assert kwargs["headers"] == {"Authorization": "Bearer token"}
+    fields = {options["name"]: value for options, _, value in kwargs["data"]._fields}
+    assert fields["file"] == b"png"
+    assert orjson.loads(fields["metadata"]) == {
+        "name": "BexBogg",
+        "tags": ["dota"],
+        "default_zero_width": False,
+        "private": False,
+    }
+
+
+@pytest.mark.parametrize(
+    ("status", "payload", "error_cls"),
+    [
+        (400, {"error": "invalid emote name"}, stv.UnsatisfyingResultError),
+        (401, {"error": "unauthorized"}, stv.UnauthorizedError),
+        (403, {"error": "you do not have permission to upload emotes"}, stv.LackingPrivilegesError),
+        (500, {"error": "transaction failed"}, stv.ServiceError),
+    ],
+)
+async def test_stv_upload_emote_errors(
+    session: FakeSession,
+    status: int,
+    payload: dict[str, object],
+    error_cls: type[Exception],
+) -> None:
+    session.add(status=status, json=payload)
+    with pytest.raises(error_cls):
+        await make_stv_client(session).upload_emote("BexBogg", b"png")
 
 
 def stv_editor(state: str, name: str, *connections: tuple[str, str]) -> dict[str, object]:
