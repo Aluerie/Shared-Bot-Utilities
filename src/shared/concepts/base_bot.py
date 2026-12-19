@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 import discord
 from loguru import logger
 
-from shared import errors
+from shared import errors, gh, runtime
 
 from .error_notifications import ErrorNotificationManager
 
@@ -45,6 +45,7 @@ class BotBase:
         self._error_webhook_url: str = error_webhook_url
 
         self.error_notification_manager = ErrorNotificationManager(self, error_webhook_url)
+        self._announced_ready: bool = False
 
     def webhook_from_url(self, url: str) -> discord.Webhook:
         """Shortcut to discord.Webhook.from_url with some filled args."""
@@ -78,6 +79,23 @@ class BotBase:
             Kwargs for `webhook.send` method. Look for supported argument in `discord.Webhook.send` method.
         """
         await self.developer_webhook.send(content or discord.utils.MISSING, **send_kwargs)
+
+    async def announce_ready(self) -> None:
+        """Post to #spam that the bot is up, with the commit it runs, so a deploy or a restart shows up there.
+
+        Only in prod, and only once per process: ``on_ready`` also fires after reconnects.
+        It never raises: a failed announcement must not break the bot's ready handler.
+        """
+        if self._announced_ready or not runtime.is_prod():
+            return
+        self._announced_ready = True
+        try:
+            commit = gh.get_last_commit()
+            name = Path(commit.repo.workdir).name
+            content = f"✅ **{name}** is up on [`{commit.short_sha2}`](<{commit.url}>) {commit.emojified_full_title}"
+            await self.spam_webhook.send(content)
+        except Exception:  # ruff: ignore[blind-except]
+            logger.opt(exception=True).warning("Failed to announce that the bot is ready")
 
     def get_extensions(
         self,

@@ -165,8 +165,8 @@ class CommitInfo:
     def url(self) -> str:
         """Commit's url."""
         repo_url = self.repo.remotes["origin"].url or ""
-        if repo_url.startswith("git@github.com:"):  # SSH remote
-            repo_url = "https://github.com/" + repo_url.removeprefix("git@github.com:")
+        # SSH remote, also through a host alias from ~/.ssh/config: `git@github.com:o/r`, `git@gh-alias:o/r`
+        repo_url = re.sub(r"^[\w.-]+@[\w.-]+:", "https://github.com/", repo_url)
         return f"{repo_url.removesuffix('.git')}/commit/{self.id}"
 
 
