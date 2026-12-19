@@ -100,6 +100,23 @@ def test_real_time_stats_with_a_single_team() -> None:
     assert (stats.radiant_nw, stats.radiant_score, stats.dire_nw, stats.dire_score) == (100, 1, None, None)
 
 
+def test_real_time_stats_game_state() -> None:
+    data = real_time_stats([])
+    data["match"]["game_state"] = 3
+    assert steam_web.RealTimeStats(data).game_state is steam_web.GameState.StrategyTime
+    data["match"]["game_state"] = 99  # a phase Valve adds later stays a plain int
+    assert steam_web.RealTimeStats(data).game_state == 99
+    del data["match"]["game_state"]
+    assert steam_web.RealTimeStats(data).game_state is steam_web.GameState.Init
+
+
+def test_heroes_are_final_from_pre_game_on() -> None:
+    assert not steam_web.GameState.HeroSelection.heroes_are_final
+    assert not steam_web.GameState.StrategyTime.heroes_are_final
+    assert steam_web.GameState.PreGame.heroes_are_final
+    assert steam_web.GameState.GameInProgress.heroes_are_final
+
+
 # --- DOTA2COM ---------------------------------------------------------------------------------------------------------
 
 

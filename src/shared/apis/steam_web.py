@@ -8,6 +8,7 @@ import asyncio
 import datetime as dt
 import itertools
 import operator
+from enum import IntEnum
 from typing import TYPE_CHECKING, Any
 
 import aiohttp
@@ -21,12 +22,40 @@ if TYPE_CHECKING:
 
 
 __all__ = (
+    "GameState",
     "RealTimeStats",
     "RealTimeStatsPlayer",
     "SteamWebAPIClient",
 )
 
 REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=15)  # seconds, aiohttp's default is 5 minutes
+
+
+class GameState(IntEnum):
+    """Phase of a Dota 2 match, ``DOTA_GameState`` in Valve's protobufs (``match.game_state`` of ``GetRealtimeStats``).
+
+    Players can still swap or repick heroes up to ``StrategyTime``, so the heroes are final from ``PreGame`` on.
+    """
+
+    Init = 0
+    WaitForPlayersToLoad = 1
+    HeroSelection = 2
+    StrategyTime = 3
+    PreGame = 4
+    GameInProgress = 5
+    PostGame = 6
+    Disconnect = 7
+    TeamShowcase = 8
+    CustomGameSetup = 9
+    WaitForMapToLoad = 10
+    ScenarioSetup = 11
+    PlayerDraft = 12
+    Last = 13
+
+    @property
+    def heroes_are_final(self) -> bool:
+        """Whether the players can't swap or repick heroes anymore."""
+        return self in {GameState.PreGame, GameState.GameInProgress, GameState.PostGame}
 
 
 class RealTimeStatsPlayer:
@@ -86,6 +115,8 @@ class RealTimeStats:
         The game mode of the match.
     started_at: datetime.datetime
         When the match started, as a timezone-aware UTC datetime.
+    game_state: GameState | int
+        Phase of the match, a plain ``int`` if Valve adds a new one.
     players: list[RealTimeStatsPlayer]
         All players in the match, Radiant first, then Dire.
     radiant_nw: int | None
@@ -107,6 +138,10 @@ class RealTimeStats:
         self.lobby_type: LobbyType = LobbyType.try_value(data["match"]["lobby_type"])
         self.game_mode: GameMode = GameMode.try_value(data["match"]["game_mode"])
         self.started_at: dt.datetime = dt.datetime.fromtimestamp(data["match"]["start_timestamp"], tz=dt.UTC)
+        game_state = data["match"].get("game_state", GameState.Init)
+        self.game_state: GameState | int = (
+            GameState(game_state) if game_state in GameState._value2member_map_ else game_state
+        )
         # Radiant is team number 2, Dire is 3
         teams = sorted(data["teams"], key=operator.itemgetter("team_number"))
         self.players: list[RealTimeStatsPlayer] = [
