@@ -8,6 +8,7 @@ import asyncio
 import datetime as dt
 import itertools
 import operator
+import time
 from enum import IntEnum
 from typing import TYPE_CHECKING, Any
 
@@ -29,6 +30,10 @@ __all__ = (
 )
 
 REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=15)  # seconds, aiohttp's default is 5 minutes
+
+REAL_TIME_STATS_TTL = 5.0
+"""Seconds a `GetRealtimeStats` answer is reused for the same game server, e.g. when several chatters ask at once.
+The data lags behind the game by the spectator delay anyway, and Dota2Bot polls a match every 10 seconds."""
 
 
 class GameState(IntEnum):
@@ -117,6 +122,12 @@ class RealTimeStats:
         When the match started, as a timezone-aware UTC datetime.
     game_state: GameState | int
         Phase of the match, a plain ``int`` if Valve adds a new one.
+    game_time: int
+        Seconds on the in-game clock, negative before the horn.
+    gold_graph: list[int]
+        Radiant's net worth lead over time (negative when Dire leads). The points are spread evenly over the whole
+        match so far, from the horn to now: Valve squeezes it into the same 128 points whatever the game time.
+        See `gold_lead_at`.
     players: list[RealTimeStatsPlayer]
         All players in the match, Radiant first, then Dire.
     radiant_nw: int | None
@@ -142,6 +153,8 @@ class RealTimeStats:
         self.game_state: GameState | int = (
             GameState(game_state) if game_state in GameState._value2member_map_ else game_state
         )
+        self.game_time: int = data["match"].get("game_time", 0)
+        self.gold_graph: list[int] = data.get("graph_data", {}).get("graph_gold", [])
         # Radiant is team number 2, Dire is 3
         teams = sorted(data["teams"], key=operator.itemgetter("team_number"))
         self.players: list[RealTimeStatsPlayer] = [
@@ -153,6 +166,24 @@ class RealTimeStats:
         self.radiant_score: int | None = radiant["score"] if radiant else None
         self.dire_nw: int | None = dire["net_worth"] if dire else None
         self.dire_score: int | None = dire["score"] if dire else None
+
+    def gold_lead_at(self, game_time: float) -> int | None:
+        """Radiant's net worth lead (negative when Dire leads) at a moment of the match, read off `gold_graph`.
+
+        Parameters
+        ----------
+        game_time
+            The moment, in seconds on the in-game clock.
+
+        Returns
+        -------
+        int | None
+            The lead at the graph's point closest to that moment, ``None`` without a graph or outside of it,
+            i.e. before the horn or after `game_time`.
+        """
+        if len(self.gold_graph) < 2 or self.game_time <= 0 or not 0 <= game_time <= self.game_time:
+            return None
+        return self.gold_graph[round(game_time / self.game_time * (len(self.gold_graph) - 1))]
 
 
 class SteamWebAPIClient:
@@ -172,6 +203,8 @@ class SteamWebAPIClient:
     def __init__(self, *, api_key: str, session: aiohttp.ClientSession) -> None:
         self.session: aiohttp.ClientSession = session
         self.api_key: str = api_key
+        # server steam id -> (when the answer came, `None` while waiting for it; the request)
+        self._real_time_stats: dict[int, tuple[float | None, asyncio.Task[RealTimeStats]]] = {}
 
     async def _invoke(self, endpoint: str, **query_kwargs: Any) -> Any:
         """Make a single GET request to the Steam Web API.
@@ -256,6 +289,10 @@ class SteamWebAPIClient:
     async def get_real_time_stats(self, server_steam_id: int | None) -> RealTimeStats:
         """Get live stats for an in-progress Dota 2 match.
 
+        Calls for the same game server share one request while it's going, and its answer is reused for
+        `REAL_TIME_STATS_TTL` seconds: five chatters typing ``!items`` at once make a single call to Steam.
+        Failures aren't reused, the next call asks again.
+
         Parameters
         ----------
         server_steam_id: int
@@ -269,6 +306,33 @@ class SteamWebAPIClient:
             msg = "This match does not support real time stats"
             raise errors.UnsupportedError(msg)
 
+        now = time.monotonic()
+        # forget the expired answers, so the games that ended don't pile up
+        for key, (answered_at, _) in list(self._real_time_stats.items()):
+            if answered_at is not None and now - answered_at > REAL_TIME_STATS_TTL:
+                del self._real_time_stats[key]
+
+        entry = self._real_time_stats.get(server_steam_id)
+        if entry is None:
+            task = asyncio.create_task(self._fetch_real_time_stats(server_steam_id))
+            self._real_time_stats[server_steam_id] = (None, task)
+            task.add_done_callback(lambda done: self._on_real_time_stats_done(server_steam_id, done))
+        else:
+            task = entry[1]
+        # shielded: one caller giving up (e.g. a timeout) mustn't cancel the request for the others
+        return await asyncio.shield(task)
+
+    def _on_real_time_stats_done(self, server_steam_id: int, task: asyncio.Task[RealTimeStats]) -> None:
+        """Start the answer's time to live, or drop the request if it failed."""
+        entry = self._real_time_stats.get(server_steam_id)
+        if entry is None or entry[1] is not task:
+            return  # replaced meanwhile
+        if task.cancelled() or task.exception() is not None:  # reading it also marks it as retrieved for asyncio
+            del self._real_time_stats[server_steam_id]
+        else:
+            self._real_time_stats[server_steam_id] = (time.monotonic(), task)
+
+    async def _fetch_real_time_stats(self, server_steam_id: int) -> RealTimeStats:
         data: schemas.RealTimeStats = await self._get_json(
             "IDOTA2MatchStats_570/GetRealtimeStats/v1", server_steam_id=server_steam_id
         )

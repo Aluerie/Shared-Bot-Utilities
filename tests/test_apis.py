@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 from typing import TYPE_CHECKING, Any
 
@@ -108,6 +109,71 @@ def test_real_time_stats_game_state() -> None:
     assert steam_web.RealTimeStats(data).game_state == 99
     del data["match"]["game_state"]
     assert steam_web.RealTimeStats(data).game_state is steam_web.GameState.Init
+
+
+def test_real_time_stats_game_time_and_gold_graph() -> None:
+    data = real_time_stats([])
+    assert (steam_web.RealTimeStats(data).game_time, steam_web.RealTimeStats(data).gold_graph) == (0, [])
+    data["match"]["game_time"] = 600
+    data["graph_data"] = {"graph_gold": [0, 150, -300]}
+    stats = steam_web.RealTimeStats(data)
+    assert (stats.game_time, stats.gold_graph) == (600, [0, 150, -300])
+
+
+def test_gold_lead_at_spreads_the_graph_over_the_whole_match() -> None:
+    data = real_time_stats([])
+    data["match"]["game_time"] = 1000
+    data["graph_data"] = {"graph_gold": [0, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000]}
+    stats = steam_web.RealTimeStats(data)
+    assert stats.gold_lead_at(0) == 0
+    assert stats.gold_lead_at(700) == 700
+    assert stats.gold_lead_at(1000) == 1000
+    assert stats.gold_lead_at(-10) is None  # before the horn
+    assert stats.gold_lead_at(1001) is None  # the future
+
+    data["graph_data"] = {"graph_gold": []}
+    assert steam_web.RealTimeStats(data).gold_lead_at(500) is None
+    data["graph_data"] = {"graph_gold": [5, 5]}
+    data["match"]["game_time"] = -30
+    assert steam_web.RealTimeStats(data).gold_lead_at(0) is None
+
+
+async def test_real_time_stats_shares_one_request_and_reuses_it_briefly(
+    session: FakeSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session.add(json=real_time_stats([]))
+    client = steam_web.SteamWebAPIClient(api_key="k", session=session)  # ty: ignore[invalid-argument-type]
+    first, second = await asyncio.gather(client.get_real_time_stats(1), client.get_real_time_stats(1))
+    assert first is second
+    assert await client.get_real_time_stats(1) is first  # within the time to live
+    assert len(session.calls) == 1
+
+    await client.get_real_time_stats(2)  # another game server
+    assert len(session.calls) == 2
+
+    monkeypatch.setattr(steam_web, "REAL_TIME_STATS_TTL", -1)  # every answer is expired now
+    assert await client.get_real_time_stats(1) is not first
+    assert len(session.calls) == 3
+
+
+async def test_real_time_stats_failures_are_not_reused(session: FakeSession) -> None:
+    session.add(status=500)
+    client = steam_web.SteamWebAPIClient(api_key="k", session=session)  # ty: ignore[invalid-argument-type]
+    with pytest.raises(errors.TooManyFailsError):
+        await client.get_real_time_stats(1)
+    session._responses = []
+    session.add(json=real_time_stats([]))
+    assert (await client.get_real_time_stats(1)).id == 7
+
+
+async def test_real_time_stats_survives_a_cancelled_caller(session: FakeSession) -> None:
+    session.add(json=real_time_stats([]))
+    client = steam_web.SteamWebAPIClient(api_key="k", session=session)  # ty: ignore[invalid-argument-type]
+    impatient = asyncio.create_task(client.get_real_time_stats(1))
+    patient = asyncio.create_task(client.get_real_time_stats(1))
+    await asyncio.sleep(0)
+    impatient.cancel()
+    assert (await patient).id == 7
 
 
 def test_heroes_are_final_from_pre_game_on() -> None:
