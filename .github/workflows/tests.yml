@@ -28,6 +28,9 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          # tests/test_misc.py reads the last 2 commits of this checkout
+          fetch-depth: 2
 
       - uses: astral-sh/setup-uv@v6
         with:
