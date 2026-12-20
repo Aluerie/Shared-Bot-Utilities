@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import datetime as dt
 import itertools
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -188,15 +189,30 @@ def get_commit_info(repo: pygit2.repository.Repository, commit: pygit2.Commit) -
     )
 
 
+def running_commit_id(repo: pygit2.repository.Repository) -> pygit2.Oid:
+    """Return the commit the bot runs: the image's ``GIT_COMMIT`` in Docker, otherwise the checkout's HEAD.
+
+    In Docker, ``.git`` is the host's checkout, mounted live: the deploy's ``git pull`` moves its HEAD before the new
+    image runs, and a failed build leaves the old one running. ``GIT_COMMIT`` is baked into the image at build time.
+    """
+    sha = os.environ.get("GIT_COMMIT", "")
+    if sha and sha != "unknown":
+        try:
+            return repo.revparse_single(sha).id
+        except KeyError, ValueError:  # not in this checkout (yet), or not a commit id
+            pass
+    return repo.head.target
+
+
 def get_latest_commits(limit: int = 5) -> list[CommitInfo]:
-    """Get latest GitHub commits."""
+    """Get the latest commits, starting at the one the bot runs (`running_commit_id`)."""
     repo = pygit2.repository.Repository("./.git")
-    commits = list(itertools.islice(repo.walk(repo.head.target, SortMode.TOPOLOGICAL), limit))
+    commits = list(itertools.islice(repo.walk(running_commit_id(repo), SortMode.TOPOLOGICAL), limit))
     return [get_commit_info(repo, c) for c in commits]
 
 
 def get_last_commit() -> CommitInfo:
-    """Get latest GitHub commit."""
+    """Get the commit the bot runs."""
     return next(iter(get_latest_commits(1)))
 
 
