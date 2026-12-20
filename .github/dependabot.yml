@@ -1,22 +1,14 @@
-# One pull request a month with every update: the Python packages in uv.lock and the GitHub Actions. Its uv.lock is
-# only for its own tests (each bot locks its own versions), but it keeps them testing against what the bots will get.
-# Dependabot skips the git dependencies that follow a branch (steamio).
+# One pull request a month with the GitHub Actions updates. The Python packages go through update-dependencies.yml,
+# like in the bots: Dependabot's uv updates failed here on betterproto's python-dateutil pin.
 version: 2
 
-multi-ecosystem-groups:
-  dependencies:
-    schedule:
-      interval: "monthly"
-    commit-message:
-      prefix: "⬆️"
-
 updates:
-  - package-ecosystem: "uv"
-    directory: "/"
-    patterns: ["*"]
-    multi-ecosystem-group: "dependencies"
-
   - package-ecosystem: "github-actions"
     directory: "/"
-    patterns: ["*"]
-    multi-ecosystem-group: "dependencies"
+    schedule:
+      interval: "monthly"
+    groups:
+      github-actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "⬆️"
