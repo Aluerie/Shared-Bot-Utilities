@@ -1,0 +1,14 @@
+# One pull request a month with the GitHub Actions updates. The Python packages stay with the bots: each bot locks its
+# own versions in its uv.lock (`make update` there), this repository's uv.lock is only for its own tests.
+version: 2
+
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    groups:
+      github-actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "⬆️"
