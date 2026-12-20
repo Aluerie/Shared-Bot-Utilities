@@ -189,7 +189,7 @@ def get_commit_info(repo: pygit2.repository.Repository, commit: pygit2.Commit) -
     )
 
 
-def running_commit_id(repo: pygit2.repository.Repository) -> pygit2.Oid:
+def running_commit_id(repo: pygit2.repository.Repository) -> pygit2.Oid | str:
     """Return the commit the bot runs: the image's ``GIT_COMMIT`` in Docker, otherwise the checkout's HEAD.
 
     In Docker, ``.git`` is the host's checkout, mounted live: the deploy's ``git pull`` moves its HEAD before the new
