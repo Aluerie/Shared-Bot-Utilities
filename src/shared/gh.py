@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import datetime as dt
 import itertools
-import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,16 +13,12 @@ from pathlib import Path
 import pygit2
 from pygit2.enums import SortMode
 
-# In Docker the repository is a read-only mount of the host's checkout, and the folder around it belongs to root,
-# not to the user the bot runs as. libgit2 then refuses to open it ("not owned by current user", git's "dubious
-# ownership" check). The bots only ever open their own checkout, so the check guards nothing here.
-pygit2.settings.owner_validation = False
-
 __all__ = (
     "count_lines",
     "emojify",
     "get_last_commit",
     "get_latest_commits",
+    "github_url",
 )
 
 
@@ -124,17 +119,46 @@ def emojify(title: str) -> str:
     )
 
 
+COMMITS_FILE = Path("commits.txt")
+"""The latest commits, written into the Docker image at build time (the image has no ``.git``).
+
+Line 1 is the ``origin`` URL, then one line per commit, newest first: ``%H``, ``%cI`` and ``%s`` of ``git log``,
+separated by ``\\x1f`` (the ASCII unit separator, which commit titles don't contain).
+"""
+
+
+def github_url(remote_url: str) -> str:
+    """Turn a git remote URL into the repository's web URL.
+
+    SSH remotes, also through a host alias from ``~/.ssh/config`` (``git@github.com:o/r``, ``git@gh-alias:o/r``),
+    become ``https://github.com/o/r``; a trailing ``.git`` is dropped.
+    """
+    url = re.sub(r"^[\w.-]+@[\w.-]+:", "https://github.com/", remote_url.strip())
+    return url.removesuffix("/").removesuffix(".git")
+
+
 @dataclass
 class CommitInfo:
     """Commit Information dataclass."""
 
-    repo: pygit2.repository.Repository
-    id: pygit2.Oid
+    repo_url: str
+    """The repository's web URL, like ``https://github.com/Aluerie/AluBot``."""
+    id: str
+    """The full commit hash."""
     title: str
     """The commit message's first line, in full."""
-    short_sha2: str
     utc_dt: dt.datetime
-    tz: dt.timezone
+    tz: dt.tzinfo
+
+    @property
+    def short_sha2(self) -> str:
+        """The first 7 characters of the commit hash."""
+        return self.id[0:7]
+
+    @property
+    def repo_name(self) -> str:
+        """The repository's name, like ``AluBot``."""
+        return self.repo_url.rsplit("/", 1)[-1]
 
     @property
     def short_title(self) -> str:
@@ -170,45 +194,56 @@ class CommitInfo:
     @property
     def url(self) -> str:
         """Commit's url."""
-        repo_url = self.repo.remotes["origin"].url or ""
-        # SSH remote, also through a host alias from ~/.ssh/config: `git@github.com:o/r`, `git@gh-alias:o/r`
-        repo_url = re.sub(r"^[\w.-]+@[\w.-]+:", "https://github.com/", repo_url)
-        return f"{repo_url.removesuffix('.git')}/commit/{self.id}"
+        return f"{self.repo_url}/commit/{self.id}"
 
 
-def get_commit_info(repo: pygit2.repository.Repository, commit: pygit2.Commit) -> CommitInfo:
-    """Get commit's `CommitInfo`."""
-    title, _, _ = commit.message.partition("\n")
-    return CommitInfo(
-        repo=repo,
-        id=commit.id,
-        title=title,
-        short_sha2=str(commit.id)[0:7],
-        utc_dt=dt.datetime.fromtimestamp(commit.commit_time, dt.UTC),
-        tz=dt.timezone(dt.timedelta(minutes=commit.commit_time_offset)),
-    )
+def read_commits_file(path: Path, limit: int) -> list[CommitInfo]:
+    """Read up to `limit` commits from a `COMMITS_FILE`."""
+    remote, *lines = path.read_text(encoding="utf-8").splitlines()
+    repo_url = github_url(remote)
+    commits: list[CommitInfo] = []
+    for line in lines[:limit]:
+        sha, iso_time, title = line.split("\x1f", 2)
+        committed_at = dt.datetime.fromisoformat(iso_time)
+        commits.append(
+            CommitInfo(
+                repo_url=repo_url,
+                id=sha,
+                title=title,
+                utc_dt=committed_at.astimezone(dt.UTC),
+                tz=committed_at.tzinfo or dt.UTC,  # `%cI` always has an offset
+            )
+        )
+    return commits
 
 
-def running_commit_id(repo: pygit2.repository.Repository) -> pygit2.Oid | str:
-    """Return the commit the bot runs: the image's ``GIT_COMMIT`` in Docker, otherwise the checkout's HEAD.
-
-    In Docker, ``.git`` is the host's checkout, mounted live: the deploy's ``git pull`` moves its HEAD before the new
-    image runs, and a failed build leaves the old one running. ``GIT_COMMIT`` is baked into the image at build time.
-    """
-    sha = os.environ.get("GIT_COMMIT", "")
-    if sha and sha != "unknown":
-        try:
-            return repo.revparse_single(sha).id
-        except KeyError, ValueError:  # not in this checkout (yet), or not a commit id
-            pass
-    return repo.head.target
+def read_git_repository(path: str, limit: int) -> list[CommitInfo]:
+    """Read up to `limit` commits from a git checkout, starting at its HEAD."""
+    repo = pygit2.repository.Repository(path)
+    repo_url = github_url(repo.remotes["origin"].url or "")
+    commits: list[CommitInfo] = []
+    for commit in itertools.islice(repo.walk(repo.head.target, SortMode.TOPOLOGICAL), limit):
+        title, _, _ = commit.message.partition("\n")
+        commits.append(
+            CommitInfo(
+                repo_url=repo_url,
+                id=str(commit.id),
+                title=title,
+                utc_dt=dt.datetime.fromtimestamp(commit.commit_time, dt.UTC),
+                tz=dt.timezone(dt.timedelta(minutes=commit.commit_time_offset)),
+            )
+        )
+    return commits
 
 
 def get_latest_commits(limit: int = 5) -> list[CommitInfo]:
-    """Get the latest commits, starting at the one the bot runs (`running_commit_id`)."""
-    repo = pygit2.repository.Repository("./.git")
-    commits = list(itertools.islice(repo.walk(running_commit_id(repo), SortMode.TOPOLOGICAL), limit))
-    return [get_commit_info(repo, c) for c in commits]
+    """Get the latest commits of the code the bot runs, newest first.
+
+    In Docker they come from the image's `COMMITS_FILE`, otherwise from the checkout in the current folder.
+    """
+    if COMMITS_FILE.exists():
+        return read_commits_file(COMMITS_FILE, limit)
+    return read_git_repository("./.git", limit)
 
 
 def get_last_commit() -> CommitInfo:

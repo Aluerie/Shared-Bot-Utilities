@@ -91,8 +91,8 @@ class BotBase:
         self._announced_ready = True
         try:
             commit = gh.get_last_commit()
-            name = Path(commit.repo.workdir).name
-            content = f"✅ **{name}** is up on [`{commit.short_sha2}`](<{commit.url}>) {commit.emojified_full_title}"
+            link = f"[`{commit.short_sha2}`](<{commit.url}>)"
+            content = f"✅ **{commit.repo_name}** is up on {link} {commit.emojified_full_title}"
             await self.spam_webhook.send(content)
         except Exception:  # ruff: ignore[blind-except]
             logger.opt(exception=True).warning("Failed to announce that the bot is ready")
