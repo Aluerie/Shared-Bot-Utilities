@@ -18,6 +18,15 @@ class SendKwargs(TypedDict):
     * Interaction;
     * Webhook;
     * Etc.
+
+    Note that if a variable of this type is used then the it's advised for the ``.send`` method not to mix it with
+    other arguments, e.g.
+
+    .. code-block:: py
+
+        await channel.send(**send_kwargs) # not `send("hi", reference=reference, **send_kwargs)
+
+    Instead, extend this class if needed.
     """
 
     content: NotRequired[str]
@@ -25,6 +34,7 @@ class SendKwargs(TypedDict):
     file: NotRequired[discord.File]
     allowed_mentions: NotRequired[discord.AllowedMentions]
     view: NotRequired[discord.ui.View]
+    reference: NotRequired[discord.MessageReference | discord.PartialMessage]
 
 
 class InteractionSendKwargs(SendKwargs):
